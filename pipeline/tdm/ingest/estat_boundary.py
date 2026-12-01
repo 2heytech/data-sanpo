@@ -5,7 +5,8 @@
 コードか、隣り合っていれば1つの地域にまとめる（docs/design-changes.md #183）。地域IDはいちばん小さい KEY_CODE から作り、
 ほかの KEY_CODE は source_keys でその地域に対応付ける（表や集計の行は area_keys で地域に引く）。
 水面調査区（HCODE=8154）は地域として扱わない。KEY_CODE が市区町村コードで始まらない地物（名前のない KEY_CODE「42」など）は
-町丁・字等にせず、市区町村界にだけ使う。市区町村界は小地域の合成で作る。
+町丁・字等にせず、市区町村界にだけ使う。市区町村界は小地域の合成で作る（すき間の穴は埋めるが、穴の中のほかの
+市区町村の分は埋めない。_municipality_shapes）。
 所属未定地（どの市区町村にも属さない島。境界データでは近くの市区町村の地物になっている）は、町丁・字等にも市区町村界にも
 入れない（UNAFFILIATED、docs/design-changes.md #260）。
 """
@@ -59,36 +60,34 @@ SNAP_DEGREES = 5e-6  # 約0.5m。町丁・字等の間のわずかなすき間�
 NEAR_DEGREES = 5e-4  # 約50m。同じ名前の町丁・字等を隣り合うとみなすすき間（細い水路・島の間の橋など）
 
 
-def _without_holes(geom):
-    """区市町村の形を町丁・字等から合成するとき、内側に余計な線が出ないようにする。
+def _fill_holes(geom) -> tuple[object, list]:
+    """区市町村の形を町丁・字等から合成するとき、内側に余計な線が出ないようにする。（穴を埋めた形, 埋めた穴の一覧）を返す。
 
     境界のわずかなすき間で分かれた部分は、わずかに膨らませて縮め戻すことでつなぐ。
     すき間や除外した水面調査区が残す穴は埋める（docs/design-changes.md #24）。
     """
     geom = _polygonal(geom.buffer(SNAP_DEGREES, join_style=2).buffer(-SNAP_DEGREES, join_style=2))
-    polys = list(geom.geoms) if geom.geom_type == "MultiPolygon" else [geom]
+    polys = [p for p in (geom.geoms if geom.geom_type == "MultiPolygon" else [geom]) if p.geom_type == "Polygon"]
     # 穴の中にあった飛び地は、穴を埋めた外形に含まれるのでまとめ直す
-    return unary_union([Polygon(p.exterior) for p in polys if p.geom_type == "Polygon"])
+    return unary_union([Polygon(p.exterior) for p in polys]), [Polygon(r) for p in polys for r in p.interiors]
 
 
 ENCLAVE_DEGREES2 = 1e-8   # 約100m²。穴を埋めた分とほかの市区町村の重なりが、これより広ければ囲まれた市区町村とみなす
 
 
 def _municipality_shapes(raw: dict[str, object]) -> dict[str, object]:
-    """町丁・字等を合わせた市区町村の形（raw）の穴を埋める（_without_holes）。穴の中にほかの市区町村があるとき
+    """町丁・字等を合わせた市区町村の形（raw）の穴を埋める（_fill_holes）。穴の中にほかの市区町村があるとき
     （柏崎市に囲まれた刈羽村の大部分、鎌ケ谷市に囲まれた船橋市丸山など）は、その市区町村の分は埋めない。
     埋めると、その中の点（駅・学校など）が囲む側の市区町村にも入り、どちらに割り当てるかが決まらない（#260）。"""
     ids = list(raw)
     tree = STRtree([raw[m] for m in ids])
     out = {}
     for m in ids:
-        filled = _without_holes(raw[m])
-        added = filled.difference(raw[m])
-        if added.area > ENCLAVE_DEGREES2:
-            inside = [raw[ids[i]] for i in tree.query(added, predicate="intersects")
-                      if ids[i] != m and raw[ids[i]].intersection(added).area > ENCLAVE_DEGREES2]
-            if inside:
-                filled = _polygonal(filled.difference(unary_union(inside)))
+        filled, holes = _fill_holes(raw[m])
+        inside = {i for h in holes if h.area > ENCLAVE_DEGREES2 for i in tree.query(h, predicate="intersects")
+                  if ids[i] != m and raw[ids[i]].intersection(h).area > ENCLAVE_DEGREES2}
+        if inside:
+            filled = _polygonal(filled.difference(unary_union([raw[ids[i]] for i in sorted(inside)])))
         out[m] = filled
     return out
 

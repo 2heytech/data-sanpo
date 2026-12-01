@@ -26,7 +26,7 @@ before = {}
 
 def wrapped(raw):
     t = time.time()
-    old = {m: eb._without_holes(g) for m, g in raw.items()}
+    old = {m: eb._fill_holes(g)[0] for m, g in raw.items()}
     timing["old"] += time.time() - t
     t = time.time()
     new = orig(raw)
@@ -81,21 +81,3 @@ for i, m in enumerate(btree_ids):
 b = conn.execute("SELECT bbox_west, bbox_south, bbox_east, bbox_north FROM boundaries WHERE entity_id = 'muni-13402'").fetchone()
 print("AOGASHIMA", tuple(b))
 
-rel = re.search(r"/data/(\d{8}-\d{4}-[0-9a-f]+)/", get("https://data-sanpo.com/map/").decode()).group(1)
-B = f"https://data-sanpo.com/data/{rel}/places/"
-for layer, split in [("cultural_properties", 1), ("station_passengers", 1), ("school_enrollment", 1), ("nursery_capacity", 1),
-                     ("land_price", 1), ("land_survey_price", 1), ("michi_no_eki", 0), ("port_passengers", 0),
-                     ("airport_passengers", 0), ("weather_normals", 0)]:
-    meta = json.loads(get(B + f"{layer}.json"))
-    docs = [json.loads(get(B + f"{layer}/{p}.json")) for p in meta["prefectures"]] if split else [meta]
-    for d in docs:
-        for k, v in d.items():
-            if not (isinstance(v, list) and v and isinstance(v[0], dict) and "municipality_id" in v[0]):
-                continue
-            for it in v:
-                c = it.get("coord")
-                if not c:
-                    continue
-                hits = [ids[h] for h in tree.query(Point(*c), predicate="intersects")]
-                if len(hits) > 1 or (hits and it["municipality_id"] not in hits):
-                    print("PT", layer, it.get("id"), it.get("name"), it["municipality_id"], hits, it.get("address", ""))

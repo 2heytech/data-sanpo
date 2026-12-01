@@ -169,7 +169,8 @@ def _boundary_shapefile(path, records):
                                   ("HCODE", "N", 4, 0), ("AREA", "N", 16, 3)]:
         w.field(name, kind, size, dec)
     for key, name, x0, y0, x1, y1 in records:
-        w.record(key, "13", "101", key[5:] if len(key) > 5 else "000000", "見本区", name, 8101, 100.0)
+        w.record(key, "13", key[2:5] if len(key) >= 5 else "101", key[5:] if len(key) > 5 else "000000", "見本区",
+                 name, 8101, 100.0)
         w.poly([[(x0, y0), (x0, y1), (x1, y1), (x1, y0), (x0, y0)]])
     w.close()
     return path.with_suffix(".shp")
@@ -242,6 +243,28 @@ def test_unaffiliated_islands_are_left_out_of_municipalities(tmp_path):
     assert estat_boundary.unaffiliated_prefecture(140.30114, 30.48446) == "13"   # 鳥島
     assert estat_boundary.unaffiliated_prefecture(139.7697, 32.4581) is None     # 青ヶ島
     assert estat_boundary.unaffiliated_prefecture(142.15, 27.7) is None          # 小笠原村の聟島
+
+
+def test_enclosed_municipality_is_not_filled(tmp_path):
+    """市区町村の形の穴は埋めるが、穴の中にほかの市区町村があれば（柏崎市に囲まれた刈羽村など）その分は埋めない（#260）。"""
+    from shapely.geometry import Point
+    from tdm.db import load_geometry
+    from tdm.ingest import estat_boundary
+    conn = connect(":memory:")
+    init_schema(conn)
+    conn.execute("PRAGMA foreign_keys = OFF")
+    ring = lambda city, x, y: [   # noqa: E731  (x, y) を左下にした、真ん中の空いた口の字
+        (f"13{city}001001", "下", x, y, x + 0.03, y + 0.01), (f"13{city}001002", "上", x, y + 0.02, x + 0.03, y + 0.03),
+        (f"13{city}001003", "左", x, y + 0.01, x + 0.01, y + 0.02), (f"13{city}001004", "右", x + 0.02, y + 0.01, x + 0.03, y + 0.02)]
+    shp = _boundary_shapefile(tmp_path / "b", [
+        *ring("101", 0.0, 0.0), ("13102001001", "中", 0.01, 0.01, 0.02, 0.02),   # 13102 は 13101 に囲まれる
+        *ring("103", 0.1, 0.0),                                                  # 13103 の穴には何もない
+    ])
+    estat_boundary.ingest(conn, shp, "s", "v", "2020-10-01", pref_code="13")
+    shape = {e: load_geometry(g) for e, g in conn.execute("SELECT entity_id, geometry FROM boundaries WHERE entity_id LIKE 'muni-%'")}
+    assert not shape["muni-13101"].contains(Point(0.015, 0.015)) and shape["muni-13102"].contains(Point(0.015, 0.015))
+    assert shape["muni-13101"].intersection(shape["muni-13102"]).area < 1e-9
+    assert shape["muni-13103"].contains(Point(0.115, 0.015))   # 何もない穴は埋める
 
 
 def test_merged_small_area_rows_are_combined():
