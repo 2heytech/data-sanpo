@@ -230,6 +230,38 @@
       ],
       "checked": "2026-10-25"
     },
+    "muni-16321": {
+      "text": [
+        "舟橋村は富山平野のほぼ中央、常願寺川の右岸にあり、富山市・立山町・上市町と接しています。",
+        "面積は3.47平方キロメートルで、全国の自治体のなかで最も小さく、全域が平地です。",
+        "村の中央を鉄道が通って富山市の中心部へ出やすく、平成に入ってからはベッドタウンとして人口が大きく増えました。",
+        "越中舟橋駅には、駅舎と一体になった村立図書館があります。",
+        "1869年には、年貢の軽減を求める農民たちが村内の竹内にある無量寺に集まって一揆を起こし、この一揆は農民の着た蓑「ばんどり」から「ばんどり騒動」と呼ばれています。"
+      ],
+      "sources": [
+        {
+          "publisher": "舟橋村",
+          "title": "第5次舟橋村総合計画 概要版",
+          "url": "https://www.vill.funahashi.toyama.jp/sougoukeikakugaiyou.pdf"
+        },
+        {
+          "publisher": "舟橋村",
+          "title": "舟橋村について",
+          "url": "https://www.vill.funahashi.toyama.jp/welcome_new/about.html"
+        },
+        {
+          "publisher": "舟橋村",
+          "title": "村の概要と統計",
+          "url": "https://www.vill.funahashi.toyama.jp/welcome_new/outline.html"
+        },
+        {
+          "publisher": "舟橋村",
+          "title": "村の歴史",
+          "url": "https://www.vill.funahashi.toyama.jp/welcome_new/history.html"
+        }
+      ],
+      "checked": "2026-12-01"
+    },
     "muni-16322": {
       "text": [
         "上市町は富山市の東15kmにあり、東南へ長くのびた町域の東南部には、剱岳を主峰とする北アルプスの山々がそびえています。",
