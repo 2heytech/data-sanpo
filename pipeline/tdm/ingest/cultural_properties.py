@@ -16,7 +16,7 @@
 位置: 緯度・経度があり、その点が行の都道府県の中（または近く）にあればそれを使う。ないものは所在地から位置参照情報で求める
 （pipeline/tdm/ingest/isj_geocode.py。町丁目・大字の代表点になったものは、おおよその位置と注記する）。
 市区町村: 点のある市区町村（政令指定都市は区）。位置が分からなければ所在地の市区町村名。2つ以上の市区町村にまたがる
-史跡などは点のある市区町村だけで数える。どちらでも決まらないものは、都道府県の件数にだけ入れる。
+史跡などは点のある市区町村だけで数える。どちらでも決まらないもの、所属未定地（鳥島など）にあるものは、都道府県の件数にだけ入れる。
 """
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ from shapely.geometry import Point
 from ..db import insert_observation, upsert_entity
 from ..progress import progress
 from ..regions import PREFECTURES
+from .estat_boundary import unaffiliated_prefecture
 from .isj_geocode import MUNICIPALITY_VARIANTS, PREFECTURE_PREFIX, Gazetteer, normalize, normalize_municipality
 from .mlit_stations import _municipality_index
 
@@ -180,6 +181,10 @@ def _locate(item: Item, munis: Municipalities, index) -> str | None:
         # 行の都道府県と違う所の点（緯度・経度の誤り）は使わない。「２県以上」などは点の都道府県にする
         if muni and (item.pref is None or muni[5:7] == item.pref):
             item.point, item.muni, item.pref = pt, muni, muni[5:7]
+            return None
+        # 所属未定地（鳥島など）の点は、位置は使い、市区町村は決めない（都道府県の件数にだけ入れる。#260）
+        if not hits and (pref := unaffiliated_prefecture(*pt)) and item.pref in (None, pref):
+            item.point, item.pref = pt, pref
             return None
     if item.pref is None:
         item.pref = next((c for name, c in PREF_BY_NAME.items() if address(item.first).startswith(name)), None)
