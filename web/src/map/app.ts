@@ -851,7 +851,8 @@ export async function initMapApp(root: HTMLElement, base: string, maplibreUrl: s
   const pointOptions = (toggle: string, legendSel: string, panel: string) => ({
     map, fetchJSON, sources, beforeLayer: "area-label", labelFont: LABEL_FONT,
     toggle: $<HTMLInputElement>(toggle), legend: $(legendSel), panel: $(panel),
-    municipalityName: (id: string) => munis.get(id)?.name ?? "",
+    // 市区町村の決まらない点（所属未定地の鳥島など。#260）は都道府県の名前
+    municipalityName: (id: string) => munis.get(id)?.name ?? (isPref(id) ? prefName(id.slice(5)) : ""),
     onPanel: () => syncPanels(),
     focus,
   });

@@ -212,7 +212,10 @@ function cultureIndex(points: FacilityPoint[]) {
   if (!x) {
     const byMuni = new Map<string, FacilityPoint[]>();
     for (const p of points) {
-      for (const id of p.municipality_ids ?? (p.municipality_id ? [p.municipality_id] : [])) byMuni.set(id, [...(byMuni.get(id) ?? []), p]);
+      for (const id of p.municipality_ids ?? (p.municipality_id ? [p.municipality_id] : [])) {
+        // 市区町村の決まらないもの（都道府県の ID。所属未定地の鳥島など、#260）は市区町村の件数に入れない
+        if (!id.startsWith("pref-")) byMuni.set(id, [...(byMuni.get(id) ?? []), p]);
+      }
     }
     x = { byMuni, counts: [...byMuni.values()].map((l) => l.length).sort((a, b) => a - b) };
     cultureCache.set(points, x);
