@@ -6,6 +6,8 @@
 ほかの KEY_CODE は source_keys でその地域に対応付ける（表や集計の行は area_keys で地域に引く）。
 水面調査区（HCODE=8154）は地域として扱わない。KEY_CODE が市区町村コードで始まらない地物（名前のない KEY_CODE「42」など）は
 町丁・字等にせず、市区町村界にだけ使う。市区町村界は小地域の合成で作る。
+所属未定地（どの市区町村にも属さない島。境界データでは近くの市区町村の地物になっている）は、町丁・字等にも市区町村界にも
+入れない（UNAFFILIATED、docs/design-changes.md #260）。
 """
 from __future__ import annotations
 
@@ -15,8 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import shapefile  # pyshp
-from shapely.geometry import Polygon, shape
+from shapely.geometry import Point, Polygon, box, shape
 from shapely.ops import unary_union
+from shapely.strtree import STRtree
 from shapely.validation import make_valid
 
 from ..db import dump_geometry, upsert_entity
@@ -24,6 +27,25 @@ from ..regions import (PREFECTURES, municipality_entity_id, prefecture_entity_id
                        small_area_entity_id)
 
 WATER_HCODE = 8154
+
+# 所属未定地: 都道府県コード → その範囲（西・南・東・北）。範囲にすっぽり入る地物は、境界データで市区町村の地物に
+# なっていても、どの市区町村にも入れない。国土地理院「全国都道府県市区町村別面積調」でも市区町村の面積に含まない土地。
+UNAFFILIATED = {
+    # 伊豆諸島南部の鳥島・須美寿島・ベヨネース列岩・孀婦岩。2020年の境界データでは青ヶ島村の地物（鳥島は KEY_CODE
+    # 134020020 の名前のない小地域、ほかの3つは KEY_CODE「13」）。青ヶ島（北緯32.4度）と小笠原村の聟島列島（27.7度）の間
+    "13": [(139.5, 29.0, 141.0, 32.3)],
+}
+
+
+def unaffiliated(pref_code: str, geom) -> bool:
+    """所属未定地の範囲にすっぽり入る形・点か。"""
+    return any(box(*b).contains(geom) for b in UNAFFILIATED.get(pref_code, ()))
+
+
+def unaffiliated_prefecture(lon: float, lat: float) -> str | None:
+    """所属未定地にある点なら、その都道府県コード（点の市区町村は決めず、都道府県にだけ入れるため）。"""
+    p = Point(lon, lat)
+    return next((pref for pref in UNAFFILIATED if unaffiliated(pref, p)), None)
 
 
 def _polygonal(geom):
@@ -47,6 +69,28 @@ def _without_holes(geom):
     polys = list(geom.geoms) if geom.geom_type == "MultiPolygon" else [geom]
     # 穴の中にあった飛び地は、穴を埋めた外形に含まれるのでまとめ直す
     return unary_union([Polygon(p.exterior) for p in polys if p.geom_type == "Polygon"])
+
+
+ENCLAVE_DEGREES2 = 1e-8   # 約100m²。穴を埋めた分とほかの市区町村の重なりが、これより広ければ囲まれた市区町村とみなす
+
+
+def _municipality_shapes(raw: dict[str, object]) -> dict[str, object]:
+    """町丁・字等を合わせた市区町村の形（raw）の穴を埋める（_without_holes）。穴の中にほかの市区町村があるとき
+    （柏崎市に囲まれた刈羽村の大部分、鎌ケ谷市に囲まれた船橋市丸山など）は、その市区町村の分は埋めない。
+    埋めると、その中の点（駅・学校など）が囲む側の市区町村にも入り、どちらに割り当てるかが決まらない（#260）。"""
+    ids = list(raw)
+    tree = STRtree([raw[m] for m in ids])
+    out = {}
+    for m in ids:
+        filled = _without_holes(raw[m])
+        added = filled.difference(raw[m])
+        if added.area > ENCLAVE_DEGREES2:
+            inside = [raw[ids[i]] for i in tree.query(added, predicate="intersects")
+                      if ids[i] != m and raw[ids[i]].intersection(added).area > ENCLAVE_DEGREES2]
+            if inside:
+                filled = _polygonal(filled.difference(unary_union(inside)))
+        out[m] = filled
+    return out
 
 
 def _clean(value) -> str:
@@ -116,6 +160,7 @@ class _Records:
     loose: dict[str, list]              # 町丁・字等にしない地物（市区町村コード5桁 → 形）
     loose_area: dict[str, float]
     skipped_water: int
+    skipped_unaffiliated: int
 
 
 def _read(shp_path: Path, pref_code: str, encoding: str) -> _Records:
@@ -125,13 +170,16 @@ def _read(shp_path: Path, pref_code: str, encoding: str) -> _Records:
     parts: dict[str, list] = defaultdict(list)
     loose: dict[str, list] = defaultdict(list)
     loose_area: dict[str, float] = defaultdict(float)
-    skipped_water = 0
+    skipped_water = skipped_unaffiliated = 0
     for sr in reader.iterShapeRecords():
         rec = dict(zip(fields, sr.record))
         if _clean(rec.get("PREF")) != pref_code:
             continue
         if int(rec.get("HCODE") or 0) == WATER_HCODE:
             skipped_water += 1
+            continue
+        if pref_code in UNAFFILIATED and unaffiliated(pref_code, shape(sr.shape.__geo_interface__)):
+            skipped_unaffiliated += 1
             continue
         key = _clean(rec["KEY_CODE"])
         city5 = pref_code + _clean(rec["CITY"]).zfill(3)
@@ -154,7 +202,7 @@ def _read(shp_path: Path, pref_code: str, encoding: str) -> _Records:
         })
         g["area_m2"] += float(rec.get("AREA") or 0)
     geoms = {key: _polygonal(unary_union(ps)) for key, ps in parts.items()}
-    return _Records(grouped, geoms, loose, loose_area, skipped_water)
+    return _Records(grouped, geoms, loose, loose_area, skipped_water, skipped_unaffiliated)
 
 
 def same_name_alias(shp_path: Path, pref_code: str, encoding: str = "cp932") -> dict[str, str]:
@@ -207,13 +255,14 @@ def ingest(conn: sqlite3.Connection, shp_path: Path, source_id: str, boundary_ve
             muni_geoms[muni_id].extend(shapes)
             muni_area[muni_id] += loose_area[city5]
 
-    for muni_id, ms in muni_geoms.items():
+    shapes = _municipality_shapes({m: _polygonal(unary_union(ms)) for m, ms in muni_geoms.items()})
+    for muni_id, geom in shapes.items():
         _insert_boundary(conn, boundary_version, muni_id, reference_date, source_id,
-                         _without_holes(_polygonal(unary_union(ms))), muni_area[muni_id] or None,
-                         "computed")
+                         geom, muni_area[muni_id] or None, "computed")
 
     return {"small_areas": len(members), "merged_same_name": merged,
-            "municipalities": len(muni_geoms), "skipped_water": recs.skipped_water}
+            "municipalities": len(muni_geoms), "skipped_water": recs.skipped_water,
+            "skipped_unaffiliated": recs.skipped_unaffiliated}
 
 
 def area_keys(conn: sqlite3.Connection, boundary_version: str, pref_code: str | None = None) -> dict[str, str]:

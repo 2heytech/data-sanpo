@@ -221,6 +221,29 @@ def test_same_name_grouping_rules(tmp_path):
                         "131010030": "area-131010030", "131010031": "area-131010031"}
 
 
+def test_unaffiliated_islands_are_left_out_of_municipalities(tmp_path):
+    """所属未定地（鳥島・須美寿島・ベヨネース列岩・孀婦岩）は、境界データで青ヶ島村の地物になっていても、町丁・字等にも
+    市区町村界にも入れない。その範囲の点は市区町村を決めず、都道府県だけにする（#260）。"""
+    from tdm.ingest import estat_boundary
+    conn = connect(":memory:")
+    init_schema(conn)
+    conn.execute("PRAGMA foreign_keys = OFF")
+    shp = _boundary_shapefile(tmp_path / "b", [
+        ("13101001001", "甲", 139.754, 32.443, 139.781, 32.474),     # 青ヶ島の位置
+        ("131010020", "", 140.286, 30.473, 140.315, 30.496),         # 鳥島の位置（名前のない小地域）
+        ("13", "", 140.341, 29.794, 140.343, 29.795),                # 孀婦岩の位置（KEY_CODE が都道府県コードだけ）
+    ])
+    r = estat_boundary.ingest(conn, shp, "s", "v", "2020-10-01", pref_code="13")
+    assert r["small_areas"] == 1 and r["skipped_unaffiliated"] == 2
+    assert [e for (e,) in conn.execute("SELECT entity_id FROM entities WHERE entity_type = 'small_area'")] == \
+        ["area-13101001001"]
+    muni = conn.execute("SELECT area_m2, bbox_south FROM boundaries WHERE entity_id = 'muni-13101'").fetchone()
+    assert muni["area_m2"] == 100.0 and muni["bbox_south"] > 32.4
+    assert estat_boundary.unaffiliated_prefecture(140.30114, 30.48446) == "13"   # 鳥島
+    assert estat_boundary.unaffiliated_prefecture(139.7697, 32.4581) is None     # 青ヶ島
+    assert estat_boundary.unaffiliated_prefecture(142.15, 27.7) is None          # 小笠原村の聟島
+
+
 def test_merged_small_area_rows_are_combined():
     """まとめた地域にあたる国勢調査の表の行を1行に合わせる（#183）: 数は足し、秘匿の合算先が地域の中なら数えず、
     外なら地域全体を秘匿にする。丁目がすべて地域の中の町・字は、丁目の行の代わりに町・字の行（合計）を使う。"""
@@ -2823,6 +2846,16 @@ def test_jhs_progress(built):
     assert pri["muni-13499"]["value"] is None and pri["muni-13499"]["status"] == "withheld"   # 卒業者10人未満
 
 
+def test_jhs_progress_sources_have_labels():
+    """進路状況調査の出典の時点（3月31日）には、どの指標にも「〇年3月卒業」の名前がある（#247 で2023・2024年を足した）。"""
+    from tdm.config import load_sources
+    periods = {c["period"] for c in load_sources().values() if c.get("kind") == "tokyo_jhs_progress"}
+    assert periods == {"2023-03-31", "2024-03-31", "2025-03-31"}
+    for d in load_indicators().values():
+        if d.get("source_kind") == "tokyo_jhs_progress":
+            assert {p: f"{p[:4]}年3月卒業" for p in periods} == d["period_labels"]
+
+
 def test_elections(built):
     from tdm.ingest.tokyo_election import read_turnout
     by = {i["id"]: i for i in load(built, "indicators.json")["indicators"]}
@@ -3346,7 +3379,9 @@ def test_cultural_properties(built):
     assert sites["muni-13499"] == 1 and sites["muni-13199"] == 2   # 史跡及び名勝・２県以上の史跡・点の誤った碑
     assert rows("scenic_places", "municipalities")["muni-13499"] == 1
     assert rows("natural_monuments", "municipalities")["muni-14199"] == 1   # 特別天然記念物を含む。地域を定めないものは除く
-    assert rows("natural_monuments", "prefectures") == {"pref-13": 0, "pref-14": 1}
+    # 所属未定地（鳥島の位置）の天然記念物は都道府県の件数にだけ入れる（#260）
+    assert rows("natural_monuments", "prefectures") == {"pref-13": 1, "pref-14": 1}
+    assert not any(v for k, v in rows("natural_monuments", "municipalities").items() if k.startswith("muni-13"))
     assert rows("preservation_districts", "municipalities")["muni-13499"] == 1
     assert rows("historic_sites", "prefectures")["pref-13"] == 3
 
@@ -3363,6 +3398,8 @@ def test_cultural_properties(built):
     assert shell["kind"] == "史跡・名勝" and shell["types"] == ["史跡", "名勝"] and "おおよその位置" in shell["location_note"]
     assert by[("ずれた碑", "muni-13199")]["coord"] == [139.71, 35.668]   # 所在地の街区の位置
     assert by[("かりの村仮置", "muni-13499")]["subtype"] == "漁村"
+    island = by[("とりの島", "pref-13")]   # 所属未定地: 位置は元の点のまま、市区町村は決めない
+    assert island["coord"] == [140.30114, 30.48446] and "location_note" not in island
     shifted = by[("ずれた家住宅主屋", "muni-13199")]
     assert shifted["address"] == "東京都サンプル区見本町一丁目" and shifted["subtype"] == "住宅・その他工作物"
     assert all("所有者名" not in p for p in by.values())
