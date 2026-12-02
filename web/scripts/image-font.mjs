@@ -1,9 +1,14 @@
 // 地図の画像（都道府県ページ・記事の共有画像、設計変更記録 #142）の文字に使うフォントを用意する。
-// M PLUS Rounded 1c（ロゴと同じ字体、SIL Open Font License 1.1）を、画像に出る文字だけに絞って Google Fonts から取る。
+// M PLUS Rounded 1c（ロゴと同じ字体、SIL Open Font License 1.1）を Google Fonts から取り、画像に出る文字だけに絞る。
 // 画像に出る文字が増えたとき（記事の題名・指標の名前・単位など）に手で動かし、できたファイルをコミットする:
+//   pip install fonttools   # 初めてのときだけ
 //   node scripts/image-font.mjs
 // ビルドは src/assets/image-fonts/chars.txt にない文字があると止まる（src/lib/mapImage.ts）。
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// Google Fonts の text= で絞れるのは800字までで、超えると全部の字（約3.4MB）が返る。
+// そのため全部の字のフォントを取り、fontTools（pyftsubset）で手元で絞る（設計変更記録 #261）。
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
@@ -68,20 +73,29 @@ function coveredChars(buf) {
 }
 
 mkdirSync(out, { recursive: true });
+const tmp = mkdtempSync(join(tmpdir(), "image-font-"));
+writeFileSync(join(tmp, "chars.txt"), chars);
 let covered = null;
-for (const weight of [500, 700]) {
-  const css = await (await fetch(
-    `https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@${weight}&text=${encodeURIComponent(chars)}`,
-    // 古い形式（truetype）で返してもらう。resvg は woff2 を読めない
-    { headers: { "user-agent": "Wget/1.21" } },
-  )).text();
-  const url = /url\((https:[^)]+)\) format\('truetype'\)/.exec(css)?.[1];
-  if (!url) throw new Error(`フォントの URL が見つかりません: ${css.slice(0, 200)}`);
-  const buf = Buffer.from(await (await fetch(url)).arrayBuffer());
-  writeFileSync(join(out, `mplus-rounded-1c-${weight}.ttf`), buf);
-  console.log(`mplus-rounded-1c-${weight}.ttf: ${buf.length.toLocaleString()} bytes`);
-  const has = coveredChars(buf);
-  covered = covered ? new Set([...covered].filter((c) => has.has(c))) : has;
+try {
+  for (const weight of [500, 700]) {
+    const css = await (await fetch(
+      `https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@${weight}`,
+      // 古い形式（truetype）で返してもらう。resvg は woff2 を読めない
+      { headers: { "user-agent": "Wget/1.21" } },
+    )).text();
+    const url = /url\((https:[^)]+)\) format\('truetype'\)/.exec(css)?.[1];
+    if (!url) throw new Error(`フォントの URL が見つかりません: ${css.slice(0, 200)}`);
+    const full = join(tmp, `full-${weight}.ttf`);
+    writeFileSync(full, Buffer.from(await (await fetch(url)).arrayBuffer()));
+    const file = join(out, `mplus-rounded-1c-${weight}.ttf`);
+    execFileSync("python3", ["-m", "fontTools.subset", full, `--text-file=${join(tmp, "chars.txt")}`, `--output-file=${file}`], { stdio: "inherit" });
+    const buf = readFileSync(file);
+    console.log(`mplus-rounded-1c-${weight}.ttf: ${buf.length.toLocaleString()} bytes`);
+    const has = coveredChars(buf);
+    covered = covered ? new Set([...covered].filter((c) => has.has(c))) : has;
+  }
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
 }
 // 空白は字形がなくても描ける
 const usable = [...chars].filter((c) => c === " " || covered.has(c));
