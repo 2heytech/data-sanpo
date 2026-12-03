@@ -1,0 +1,144 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import ArticleRanking from "../components/ArticleRanking.astro";
+import { check, count, rankNumber, ranking, raw, rows, value } from "../lib/articleData";
+import { formatNumber } from "../lib/format";
+
+const ID = "in_migration_rate";
+const OUT = "out_migration_rate";
+const SOC = "juki_social_change";
+const P = "2025-01-01";
+const P21 = "2021-01-01";
+const AKAIGAWA = "muni-01409";
+const SHIMUKAPPU = "muni-01463";
+const KAWAKAMI = "muni-20304";
+const KUTCHAN = "muni-01400";
+const HAKUBA = "muni-20485";
+const MINAMIMAKI = "muni-20305";
+const NISEKO = "muni-01395";
+const RUSUTSU = "muni-01397";
+const NOZAWA = "muni-20563";
+const TAKETOMI = "muni-47381";
+const NAKA = "muni-23106";
+const NANIWA = "muni-27111";
+const TOP3 = [AKAIGAWA, SHIMUKAPPU, KAWAKAMI];
+const SKI = [KUTCHAN, HAKUBA, NISEKO, RUSUTSU, NOZAWA];
+const n = (text: string) => Number(text.replace(/,/g, ""));
+const ids = (list: { entity_id: string }[]) => list.map((r) => r.entity_id).join();
+
+// 書き出し: 1〜3位は赤井川村・占冠村・川上村で、赤井川村だけが4割を超える
+check(ids(ranking(ID, P, "municipality", "high", 3)) === TOP3.join(), "転入率の1〜3位が赤井川村・占冠村・川上村ではありません");
+check(n(count(ID, P, "municipality", (v) => v >= 40)) === 1 && (raw(ID, P, AKAIGAWA) ?? 0) >= 40, "転入率が4割を超えるのが赤井川村だけではありません");
+// 値のある市区町村の真ん中の値。2割以上・1割以上の数
+const all = rows(ID, P, "municipality").filter((r) => r.value !== null).map((r) => r.value as number).sort((a, b) => a - b);
+const half = Math.floor(all.length / 2);
+const median = all.length === 0 ? NaN : all.length % 2 ? all[half] : (all[half - 1] + all[half]) / 2;
+// 表の上位10: 本文で名前を挙げた地域と順位
+check(ids(ranking(ID, P, "municipality", "high", 10)) === [...TOP3, KUTCHAN, HAKUBA, MINAMIMAKI, NISEKO, RUSUTSU, NOZAWA, TAKETOMI].join(),
+  "転入率の上位10の顔ぶれ・順番が本文と違います");
+
+// 上位3つの村は転出率も3割を超え、社会増減はマイナス
+check(TOP3.every((id) => (raw(OUT, P, id) ?? 0) > 30), "上位3つの村の転出率が3割を超えていません");
+check(TOP3.every((id) => (raw(SOC, P, id) ?? 0) < 0), "上位3つの村の社会増減がマイナスではありません");
+const loss = (id: string) => formatNumber(-(raw(SOC, P, id) ?? NaN), 0);
+// 赤井川村: 2021年は1割未満、2023年から4割以上
+check((raw(ID, P21, AKAIGAWA) ?? Infinity) < 10, "赤井川村の2021年の転入率が1割未満ではありません");
+check(["2023-01-01", "2024-01-01", P].every((p) => (raw(ID, p, AKAIGAWA) ?? 0) >= 40), "赤井川村の転入率が2023年から4割以上ではありません");
+// スキー場のあるまち: 2021年はどれも1割未満、2025年はどれも2021年の2倍を超える
+check(SKI.every((id) => (raw(ID, P21, id) ?? Infinity) < 10), "倶知安町・白馬村・ニセコ町・留寿都村・野沢温泉村の2021年の転入率が1割未満ではありません");
+check(SKI.every((id) => (raw(ID, P, id) ?? 0) > 2 * (raw(ID, P21, id) ?? Infinity)), "スキー場のあるまちの転入率が、2021年の2倍を超えていません");
+// 区で最も高いのは名古屋市中区（11位）、次が大阪市浪速区。中区は社会増
+check(ids(ranking(ID, P, "municipality", "high", 2, [], { kind: "区" })) === [NAKA, NANIWA].join(), "区の転入率の1・2位が名古屋市中区・大阪市浪速区ではありません");
+check(rankNumber(ID, P, NAKA) === 11, "名古屋市中区が11位ではありません");
+check((raw(SOC, P, NAKA) ?? 0) > 0, "名古屋市中区の社会増減がプラスではありません");
+// 都道府県: 最も高いのは東京都、最も低いのは秋田県
+ranking(ID, P, "prefecture", "high", 1, ["pref-13"]);
+ranking(ID, P, "prefecture", "low", 1, ["pref-05"]);
+---
+<Article slug="in-migration-rate">
+  <p>
+    2025年の1年間に引っ越してきた人が、年の初めの住民の4割を超えたまちがあります。北海道の赤井川村で、転入率は{value(ID, P, AKAIGAWA)}でした。
+    2位は同じ北海道の占冠村（{value(ID, P, SHIMUKAPPU)}）、3位は長野県の川上村（{value(ID, P, KAWAKAMI)}）です。
+    3つの村とも、引っ越してくる人と同じくらい出ていく人がいて、住民が大きく入れ替わっています。
+  </p>
+  <p>
+    転入率は、1年間にほかの市区町村や国外から移り住んだ人（転入者）の数が、その年の1月1日の人口の何%にあたるかを表したものです。
+    総務省の「住民基本台帳に基づく人口、人口動態及び世帯数」から計算しました。
+    値のある{count(ID, P, "municipality")}市区町村の真ん中の値は{formatNumber(median, 2)}%で、2割以上は{count(ID, P, "municipality", (v) => v >= 20)}、1割以上は{count(ID, P, "municipality", (v) => v >= 10)}市区町村です。
+  </p>
+  <ArticleRanking id={ID} period={P} n={10} expect={[...TOP3, ...SKI, MINAMIMAKI, TAKETOMI]} caption="転入率が高い市区町村（2025年）" />
+
+  <h2>来る人と同じくらい、出ていく人がいる</h2>
+  <p>
+    上位3つの村は、出ていった人の割合（転出率）も高く、赤井川村は{value(OUT, P, AKAIGAWA)}、占冠村は{value(OUT, P, SHIMUKAPPU)}、川上村は{value(OUT, P, KAWAKAMI)}でした。
+    転入などより転出などの方が、赤井川村で{loss(AKAIGAWA)}人、占冠村で{loss(SHIMUKAPPU)}人、川上村で{loss(KAWAKAMI)}人多く、3つの村とも引っ越しで人口が減っています。
+    住む人が増えたのではなく、1年のうちに来て、また出ていく人が多いと考えられます。
+  </p>
+
+  <h2>冬のリゾートで働く人の出入り</h2>
+  <p>
+    1位の赤井川村には、スキー場のあるキロロリゾートがあります。
+    村の総合計画（2026年3月）は、近年の訪日客の増加で、リゾート施設で働く外国人が増えたため、
+    住民基本台帳の人口が夏の約1,200人から冬の約1,500人まで変わり、人口の3割近くが毎年出入りしているとしています。
+    赤井川村の転入率は、2021年には{value(ID, P21, AKAIGAWA)}でしたが、2023年からは4割を超えています。
+  </p>
+  <p>
+    2位の占冠村には、トマムのリゾートがあります。
+    村の地域再生計画は、20〜39歳の転入・転出が多く、その数がほぼ同じで推移していることから、移動の多くはリゾートで働く人の出入りとみています。
+  </p>
+  <p>
+    北海道の倶知安町（4位）・ニセコ町（7位）・留寿都村（8位）、長野県の白馬村（5位）・野沢温泉村（9位）も、スキー場のあるまちです。
+    2021年にはどのまちも1割に届かなかった転入率が、2025年にはどれも2021年の2倍を超えています。
+    同じように、冬のリゾートで働く人の出入りが表れていると考えられます。
+    <ArticleLink slug="lodging-hakuba">旅館・ホテルが多い白馬村</ArticleLink>
+  </p>
+
+  <h2>夏の畑で働く人の出入り</h2>
+  <p>
+    3位の長野県川上村と6位の南牧村は、どちらも長野県の東部の高原にある村で、レタスやハクサイなどの高原野菜の産地です（農林水産省の資料）。
+    長野県の毎月人口異動調査によると、2026年10月の1か月に川上村から転出した人は329人で、村の人口は322人減りました。
+    南牧村でも128人が転出しています。転出した人のほとんどは外国籍の住民でした。
+  </p>
+  <p>
+    野菜の収穫が終わる秋に、畑で働いていた人が村を離れるためと考えられます。
+    冬のリゾートとは反対に、夏の畑の仕事が、住民の入れ替わりの大きさに表れているようです。
+  </p>
+
+  <h2>区で最も高いのは名古屋市中区</h2>
+  <p>
+    区で最も高いのは、11位の名古屋市中区（{value(ID, P, NAKA)}）です。大阪市浪速区（{value(ID, P, NANIWA)}）が続きます。
+    中区は、転入などが転出などより{value(SOC, P, NAKA)}多く、人の出入りが多いうえに、引っ越しで住む人が増えています。
+  </p>
+  <p>
+    都道府県では東京都が{value(ID, P, "pref-13")}で最も高く、最も低いのは秋田県（{value(ID, P, "pref-05")}）です。
+    都道府県の値は、ほかの都道府県や国外から移り住んだ人で数えています（同じ都道府県の中の引っ越しは含みません）。
+  </p>
+  <ArticleRanking id={ID} period={P} level="prefecture" n={5} expect={["pref-13"]} caption="転入率が高い都道府県（2025年）" />
+
+  <h2>住民が大きく入れ替わるのは、リゾートと高原野菜の村</h2>
+  <p>
+    2025年の1年間に引っ越してきた人が年の初めの住民の4割を超えたのは、北海道の赤井川村でした。
+    上位には、冬のリゾートで働く人が出入りするスキー場のまちと、夏の畑で働く人が出入りする高原野菜の村が並びます。
+    地図では、全国の市区町村の転入率と転出率を色分けで見られます。自分のまちの人の出入りも確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${AKAIGAWA}&l=municipality`}>転入率を地図で見る</a>
+    <a class="button secondary" href={`/map/?i=${OUT}&p=${P}&a=${AKAIGAWA}&l=municipality`}>転出率を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>住民票の届け出で数えた値です。住民票を移さずに住んでいる人は含みません。</li>
+    <li>1年のうちに引っ越してきて、また出ていった人は、転入と転出の両方に数えます。</li>
+    <li>政令指定都市の区の値は、同じ市のほかの区からの転入を含みません。</li>
+    <li>
+      2025年の値は、2025年1月1日から12月31日までの転入者の数を、2025年1月1日の人口で割ったものです。
+      <ArticleLink slug="reading-public-data">公開データを読むときの注意</ArticleLink>
+    </li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

@@ -1,0 +1,148 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import ArticleRanking from "../components/ArticleRanking.astro";
+import { check, count, nationalValue, rankNumber, ranking, raw, rows, value } from "../lib/articleData";
+import { loadAreas } from "../lib/data";
+import { formatNumber } from "../lib/format";
+
+const ID = "commute_bus_share";
+const RAIL = "commute_rail_share";
+const BIKE = "commute_bicycle_share";
+const P = "2020-10-01";
+const HAYAMA = "muni-14301";
+const SAKAE = "muni-14115";
+const TOTSUKA = "muni-14110";
+const TARUMI = "muni-28108";
+const FUKUOKA_CHUO = "muni-40133";
+const MITAKA = "muni-13204";
+const NAGASAKI = "muni-42201";
+const MIYAMAE = "muni-14136";
+const KIYOTA = "muni-01110";
+const HODOGAYA = "muni-14106";
+const JONAN = "muni-40136";
+const FUKUOKA_MINAMI = "muni-40134";
+const SAPPORO_MINAMI = "muni-01106";
+const KYOTO_KITA = "muni-26101";
+const KAMIGYO = "muni-26102";
+const TOP10 = [HAYAMA, SAKAE, TOTSUKA, TARUMI, FUKUOKA_CHUO, MITAKA, NAGASAKI, MIYAMAE, KIYOTA, HODOGAYA];
+const BIG_CITY = [FUKUOKA_CHUO, JONAN, FUKUOKA_MINAMI, KIYOTA, SAPPORO_MINAMI, KYOTO_KITA, KAMIGYO];
+const n = (text: string) => Number(text.replace(/,/g, ""));
+const ids = (list: { entity_id: string }[]) => list.map((r) => r.entity_id).join();
+const muni = new Map(loadAreas().municipalities.map((m) => [m.id, m]));
+
+// 書き出し: 1位は葉山町で、3割を超えるのは葉山町だけ。2位の横浜市栄区より10ポイント近く高い
+const top = ranking(ID, P, "municipality", "high", 10);
+check(ids(top) === TOP10.join(), "乗合バスの割合の上位10の顔ぶれ・順番が本文と違います");
+check(n(count(ID, P, "municipality", (v) => v >= 30)) === 1, "乗合バスの割合が3割を超えるのが葉山町だけではありません");
+const gap = (raw(ID, P, HAYAMA) ?? NaN) - (raw(ID, P, SAKAE) ?? NaN);
+check(gap >= 9 && gap < 10, "葉山町と横浜市栄区の差が10ポイント近くではありません");
+// 値のある市区町村の真ん中の値
+const all = rows(ID, P, "municipality").filter((r) => r.value !== null).map((r) => r.value as number).sort((a, b) => a - b);
+const half = Math.floor(all.length / 2);
+const median = all.length === 0 ? NaN : all.length % 2 ? all[half] : (all[half - 1] + all[half]) / 2;
+// 葉山町は鉄道・電車も4割を超える
+check((raw(RAIL, P, HAYAMA) ?? 0) > 40, "葉山町の鉄道・電車の割合が4割を超えていません");
+// 上位30のうち神奈川県が13、そのうち横浜市の区が9
+const top30 = ranking(ID, P, "municipality", "high", 30);
+const kanagawa = top30.filter((r) => r.entity_id.startsWith("muni-14"));
+const yokohama = kanagawa.filter((r) => muni.get(r.entity_id)?.name.startsWith("横浜市"));
+check(top30.length === 30 && top30[29].rank === 30, "乗合バスの割合の30位が1つに決まりません");
+// 栄区・戸塚区・保土ケ谷区は鉄道・電車も5割を超える
+check([SAKAE, TOTSUKA, HODOGAYA].every((id) => (raw(RAIL, P, id) ?? 0) > 50), "栄区・戸塚区・保土ケ谷区の鉄道・電車の割合が5割を超えていません");
+check([TARUMI, MITAKA, MIYAMAE].every((id) => (raw(RAIL, P, id) ?? 0) > 45), "垂水区・三鷹市・宮前区の鉄道・電車の割合が45%を超えていません");
+// 清田区の鉄道・電車の割合は、上位30に入る横浜市の区のどこと比べても半分以下
+check(yokohama.every((r) => (raw(RAIL, P, r.entity_id) ?? 0) >= 2 * (raw(RAIL, P, KIYOTA) ?? Infinity)), "清田区の鉄道・電車の割合が、横浜市の区の半分以下ではありません");
+check(kanagawa.length === 13 && yokohama.length === 9, "上位30のうち神奈川県が13、横浜市の区が9ではありません");
+// 長崎市は鉄道・電車が1割未満、自転車が2%未満。都道府県では長崎県が2位で、自転車は最も低い
+check((raw(RAIL, P, NAGASAKI) ?? Infinity) < 10 && (raw(BIKE, P, NAGASAKI) ?? Infinity) < 2, "長崎市の鉄道・電車が1割未満、自転車が2%未満ではありません");
+check(ids(ranking(ID, P, "prefecture", "high", 2)) === ["pref-14", "pref-42"].join(), "都道府県の1・2位が神奈川県・長崎県ではありません");
+ranking(BIKE, P, "prefecture", "low", 1, ["pref-42"]);
+// 大都市の区で2割を超えるところ
+check(BIG_CITY.every((id) => (raw(ID, P, id) ?? 0) > 20), "福岡市・札幌市・京都市の区に、2割を超えないところがあります");
+check(rankNumber(ID, P, KIYOTA) === 9 && rankNumber(ID, P, FUKUOKA_CHUO) === 5, "札幌市清田区が9位、福岡市中央区が5位ではありません");
+// 最も低いのは群馬県で、神奈川県とは15倍を超える差
+ranking(ID, P, "prefecture", "low", 1, ["pref-10"]);
+const times = (raw(ID, P, "pref-14") ?? NaN) / (raw(ID, P, "pref-10") ?? NaN);
+check(times > 15 && times < 16, "神奈川県と群馬県の差が15倍あまりではありません");
+---
+<Article slug="commute-bus">
+  <p>
+    通勤・通学に乗合バスを使う人の割合がいちばん高いのは、神奈川県の葉山町で、{value(ID, P, HAYAMA)}でした（2020年国勢調査）。
+    3割を超えるのは葉山町だけで、2位の横浜市栄区（{value(ID, P, SAKAE)}）を10ポイント近く上回ります。
+    上位には、横浜市の区をはじめ、神奈川県のまちが多く入ります。
+  </p>
+  <p>
+    国勢調査では、15歳以上の通勤者・通学者に、ふだんの通勤・通学に使う交通手段を尋ねています。
+    乗合バス（路線バスなど）を使う人は全国で{nationalValue(ID, P)}で、値のある{count(ID, P, "municipality")}市区町村の真ん中の値は{formatNumber(median, 1)}%です。
+  </p>
+  <ArticleRanking id={ID} period={P} n={10} expect={TOP10} caption="通勤・通学に乗合バスを使う人の割合が高い市区町村（2020年）" />
+
+  <h2>1位の葉山町には、鉄道の駅がない</h2>
+  <p>
+    葉山町の地域公共交通計画によると、町内には鉄道の駅がありません。
+    最寄りの駅は、となりの逗子市にあるJR逗子駅や京急の逗子・葉山駅、横須賀市にある駅です。
+  </p>
+  <p>
+    一方で、葉山町で鉄道・電車を使う人は{value(RAIL, P, HAYAMA)}います。
+    交通手段は複数回答なので、バスで駅まで行き、電車に乗りかえて通う人が多いと考えられます。
+  </p>
+
+  <h2>上位30のうち{formatNumber(kanagawa.length, 0)}が神奈川県</h2>
+  <p>
+    上位30の市区町村のうち{formatNumber(kanagawa.length, 0)}が神奈川県で、そのうち{formatNumber(yokohama.length, 0)}が横浜市の区です。
+    都道府県でも、神奈川県が{value(ID, P, "pref-14")}で最も高くなっています。
+    最も低いのは群馬県（{value(ID, P, "pref-10")}）で、神奈川県とは15倍を超える差があります。
+    <ArticleLink slug="commute-rail-car">車と電車で通う人の割合の違い</ArticleLink>
+  </p>
+  <p>
+    2位の栄区（{value(RAIL, P, SAKAE)}）、3位の戸塚区（{value(RAIL, P, TOTSUKA)}）、10位の保土ケ谷区（{value(RAIL, P, HODOGAYA)}）は、鉄道・電車を使う人の割合も5割を超えます。
+    葉山町と同じように、バスで駅まで行って電車に乗る人が多いと考えられます。
+    4位の神戸市垂水区、6位の東京都三鷹市、8位の川崎市宮前区も、鉄道・電車を使う人の割合が45%を超えます。
+  </p>
+  <ArticleRanking id={ID} period={P} level="prefecture" n={5} expect={["pref-14", "pref-42"]} caption="通勤・通学に乗合バスを使う人の割合が高い都道府県（2020年）" />
+
+  <h2>坂の多い長崎市は、バスが足</h2>
+  <p>
+    7位の長崎市は、鉄道・電車を使う人が{value(RAIL, P, NAGASAKI)}と少なく、自転車を使う人も{value(BIKE, P, NAGASAKI)}にとどまります。
+    都道府県でも、長崎県は神奈川県に次ぐ2位で、自転車の割合は全国で最も低い県です。
+  </p>
+  <p>
+    国土交通省の資料によると、長崎市は、もとからある市街地の7割が斜面の市街地といわれています。
+    坂が多く自転車が使いにくいことが、バスを使う人の多さに表れていると考えられます。
+    <ArticleLink slug="slope-building">長崎市のように坂の多いまち</ArticleLink>
+  </p>
+
+  <h2>札幌・福岡・京都の区も</h2>
+  <p>
+    大都市の区では、5位の福岡市中央区（{value(ID, P, FUKUOKA_CHUO)}）、9位の札幌市清田区（{value(ID, P, KIYOTA)}）のほか、
+    福岡市の城南区・南区、札幌市の南区、京都市の北区・上京区も2割を超えます。
+    清田区は、鉄道・電車を使う人が{value(RAIL, P, KIYOTA)}で、上位に入る横浜市の区の半分以下です。
+  </p>
+
+  <h2>バスで通う人がいちばん多いのは葉山町</h2>
+  <p>
+    通勤・通学に乗合バスを使う人の割合がいちばん高いのは、町内に鉄道の駅がない葉山町でした。
+    上位には、鉄道・電車を使う人も多い横浜市の区や、坂の多い長崎市が入ります。
+    全国の市区町村の真ん中の値は{formatNumber(median, 1)}%で、バスで通う人が2割を超えるのは{count(ID, P, "municipality", (v) => v > 20)}市区町村です。
+    地図では、全国の市区町村や町丁目ごとに、バスや電車で通う人の割合を見られます。自分のまちも確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${HAYAMA}&l=municipality`}>乗合バスの割合を地図で見る</a>
+    <a class="button secondary" href={`/map/?i=${RAIL}&p=${P}&a=${HAYAMA}&l=municipality`}>鉄道・電車の割合を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>2020年の国勢調査の値です。住んでいる地域で数えた値で、勤め先や学校のある地域の値ではありません。</li>
+    <li>交通手段は複数回答です。バスで駅まで行って電車に乗る人は、乗合バスと鉄道・電車の両方に数えます。</li>
+    <li>
+      乗合バスは路線バスなどで、会社や学校が用意するバス（勤め先・学校のバス）は含みません。
+      <ArticleLink slug="reading-public-data">公開データを読むときの注意</ArticleLink>
+    </li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

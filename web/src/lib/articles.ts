@@ -39,6 +39,33 @@ export interface Article {
 
 export const ARTICLES: Article[] = [
   {
+    slug: "commute-bus",
+    title: "バスで通勤・通学する人がいちばん多いまちは？：乗合バスの利用率ランキング",
+    description: "通勤・通学に乗合バスを使う人の割合（2020年国勢調査）を市区町村で比べます。1位は町内に鉄道の駅がない神奈川県葉山町。上位に多い横浜市の区、坂の多い長崎市、福岡市・札幌市・京都市の区も見ます。",
+    published: "2026-12-11",
+    theme: "travel",
+    indicators: ["commute_bus_share", "commute_rail_share"],
+    mapHref: "/map/?i=commute_bus_share&p=2020-10-01&a=muni-14301&l=municipality",
+  },
+  {
+    slug: "in-migration-rate",
+    title: "1年で住民の4割が引っ越してくるまちはどこ？：転入率の市区町村ランキング",
+    description: "2025年の1年間の転入者が、年の初めの人口の何%にあたるかを市区町村で比べます。1位は4割を超えた北海道赤井川村、2位は占冠村、3位は長野県川上村。スキー場のまちや高原野菜の村で、住民が大きく入れ替わるわけも見ます。",
+    published: "2026-12-09",
+    theme: "population",
+    indicators: ["in_migration_rate", "out_migration_rate"],
+    mapHref: "/map/?i=in_migration_rate&p=2025-01-01&a=muni-01409&l=municipality",
+  },
+  {
+    slug: "natural-change-2025",
+    title: "生まれる人が亡くなる人より多いまちはどこ？：自然増減の市区町村ランキング",
+    description: "2025年の1年間に、生まれた人が亡くなった人より多かった市区町村は、全国で29だけでした。1位の東京都中央区などの都心の区、沖縄県のまち、愛知県長久手市や滋賀県栗東市のような大都市の近くのまちを見ます。",
+    published: "2026-12-07",
+    theme: "population",
+    indicators: ["juki_natural_change", "juki_births"],
+    mapHref: "/map/?i=juki_natural_change&p=2025-01-01&a=muni-13102&l=municipality",
+  },
+  {
     slug: "aerial-photos-building-land",
     title: "田んぼや塩田が街になったまちはどこ？：昔と今の航空写真と建物用地の割合",
     description: "陸地に占める建物用地の割合が1976年度から2021年度に最も増えた市区町村を、昔と今の航空写真で見比べます。1位は田んぼの多かった岐阜県岐南町、2位は海を埋め立てた千葉県浦安市。塩田の跡の香川県宇多津町、多摩ニュータウンも。",
