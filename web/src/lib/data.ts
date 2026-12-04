@@ -4,6 +4,7 @@ import { join } from "node:path";
 import release from "../generated/release.json";
 import { centerSpots, type CenterSpot, type LandSource, type StationSource, type TownSource } from "./centerPhoto";
 import type { PlacePoints } from "./placeStats";
+import { townsComplete } from "./smallAreaRanking";
 import type { Geometry } from "./shape";
 import type {
   AreasFile, FacilityPoint, IndicatorCatalog, LandPoint, LegendFile, ReleaseInfo, School, SchoolsFile, SmallArea, SmallAreasFile, Source, Station,
@@ -201,8 +202,10 @@ export function loadCenterSpots(): Map<string, CenterSpot> {
       } catch {
         // 学校の点がない公開版
       }
-      return { muniName: m.name, areas, schools, censuses: censuses.map((q) => ({
-        label: q.label, rows: loadSmallAreaRowsByMunicipality("population_total", q.period, m.prefecture).get(code) ?? [] })) };
+      // 町丁目の値が欠ける調査（2025年の町丁目が2020年の境界と合わない市区町村）は使わない（#263）
+      const rows = censuses.map((q) => ({
+        label: q.label, rows: loadSmallAreaRowsByMunicipality("population_total", q.period, m.prefecture).get(code) ?? [] }));
+      return { muniName: m.name, areas, schools, censuses: rows.filter((c) => townsComplete(c.rows)) };
     };
     // 地価公示を先に渡し、同じ価格なら地価公示の地点にする
     centerSpotCache = p ? centerSpots(

@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
 import time
 import tempfile
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -36,7 +38,8 @@ from .ingest import (cfa_childcare, estat_boundary, estat_census_history, estat_
                      mlit_facilities, mlit_inbound, mlit_landprice, mlit_road_census, mlit_stations, mlit_transport,
                      nier_gakuryoku,
                      cultural_properties, michi_no_eki, npa_crime_stats, npa_traffic, police_crime_opendata, soumu_election, soumu_finance,
-                     soumu_furusato, ssds_municipal, mhlw_medical, mhlw_care, mlit_parks, mlit_sewerage,
+                     soumu_furusato, ssds_municipal, mhlw_medical, mhlw_care, mhlw_kaigo_jigyo, mlit_parks, mlit_sewerage,
+                     env_waste,
                      cfa_child_medical, digital_water,
                      soumu_tax, tokyo_childcare,
                      tokyo_election,
@@ -94,6 +97,8 @@ def ingest_all(paths: Paths, overrides: dict | None = None, prefs: list[str] | N
         # 市区町村の値だけの国勢調査（2025年や、過去の昼間人口・外国人の表）。2025年は最新の境界の面積で
         # 人口密度、前回の調査からの増減率も出す
         result.update(_ingest_municipal_census(conn, paths, sources, catalog, overrides, censuses[-1], prefs))
+        # 境界がまだない新しい時点の町丁・字等の値（2025年の小地域集計）を、最新の境界の町丁・字等に重ねる（#263）
+        result.update(_ingest_small_area_update(conn, paths, sources, catalog, overrides, censuses[-1], prefs))
         # 過去の時点の市区町村の値を、地図の市区町村の区域に組み替える（編入した市に旧町村の値を足す。#125）。
         # 増減率より先に行う
         for c in censuses[:-1]:
@@ -149,6 +154,126 @@ def _ingest_municipal_census(conn, paths: Paths, sources: dict, catalog: dict,
         # extra_tables: 同じファイルから別の行（例: 女の行）を別の表として読む（子ども女性比、#203）
         for variant in [cfg] + [dict(cfg, official_density=False, **extra) for extra in cfg.get("extra_tables", [])]:
             result.update(_ingest_municipal_census_table(conn, key, variant, files, src, catalog, last_census))
+    return result
+
+
+# 境界がまだない時点の町丁・字等（2025年）で、2020年の境界と地域コード・名前が合わない地域の注記（#263）
+UPDATE_UNMATCHED_NOTE = "{label}の町丁・字等の境界はまだ公表されておらず、{base}の境界と地域コード・名前が合わないため値なし"
+UPDATE_REORGANIZED_NOTE = "区の再編などで市区町村のコードが変わり、{label}の表に{base}の地域コードの町丁・字等がないため値なし"
+UPDATE_CARVED_NOTES = {
+    estat_small_area.CARVED: "{label}の表に{base}の境界にない町丁・字等ができており、この町丁・字等の区域の一部が"
+                             "そこへ分かれたとみられるため値なし",
+    estat_small_area.CARVED_MUNICIPALITY: "{label}の表に{base}の境界にない町丁・字等ができており、どの町丁・字等から"
+                                          "分かれたか分からないため、この市区町村の町丁・字等はすべて値なし",
+}
+
+
+def _carved_areas(conn, path: Path, cfg: dict, population: dict, keys: dict[str, str], pref: str,
+                  before_period: str) -> dict[str, str]:
+    """estat_small_area.carved_areas に、表（市区町村の行を含む）・地域の名前・前回（境界の時点）の人口を渡す（#263）。"""
+    table = estat_small_area.read_files_table(path, cfg.get("encoding", "cp932"), names=True,
+                                              columns=cfg.get("columns"))
+    same = estat_small_area.same_name_keys(conn, estat_small_area.small_area_rows(table), keys, pref)
+    names = {r[0]: r[1] or "" for r in conn.execute(
+        "SELECT entity_id, name FROM entities WHERE entity_type = 'small_area' AND entity_id LIKE ?",
+        (f"area-{pref}%",))}
+    before: dict[str, float] = {}
+    merged: dict[str, str] = {}   # 前回に秘匿処理で値を合算した地域 → 合算先
+    for entity_id, value, note in conn.execute(
+            """SELECT entity_id, value, coverage_note FROM observations WHERE indicator_id = 'population_total'
+                 AND definition_version = ? AND period_start = ? AND dimension_key = 'all' AND entity_id LIKE ?""",
+            (population["definition_version"], before_period, f"area-{pref}%")):
+        if value is not None:
+            before[entity_id] = value
+        elif note and (m := re.search(r"地域コード (\d{11})", note)) and m[1] in keys:
+            merged[entity_id] = keys[m[1]]
+    return estat_small_area.carved_areas(table, keys, same, names, before, table.column(population["column"]),
+                                         merged)
+
+
+def _ingest_small_area_update(conn, paths: Paths, sources: dict, catalog: dict, overrides: dict | None,
+                              last_census: dict, prefs: list[str] | None = None) -> dict:
+    """境界がまだ公表されていない新しい時点の国勢調査の町丁・字等の表（kind = census_small_area。2025年の小地域集計）を、
+    最新の境界（2020年）の町丁・字等に入れる（#263）。
+
+    地域コードと名前が最新の境界と同じ町丁・字等だけ値を入れ（estat_small_area.same_name_keys）、ほかの町丁・字等は
+    値なし（not_applicable）と理由を書く。区域が少し変わってもコード・名前が同じなら同じ地域として扱う（境界が
+    公表されたら、その境界の時点として取り込み直す）。表の市区町村・都道府県の行は使わない（市区町村の値は
+    kind = census_municipal の表から）。人口密度は最新の境界の面積で、増減率は最新の時点（2020年）からを計算する。"""
+    cfgs = {k: c for k, c in sources.items() if c.get("kind") == "census_small_area"}
+    result: dict = {}
+    if not cfgs:
+        return result
+    prefs = prefs or selected_prefectures()
+    version, base_label = last_census["boundary_version"], last_census["label"]
+    keys_by_pref: dict[str, dict[str, str]] = {}
+    periods: dict[str, dict] = {}
+    # 区域の一部が新しい町丁・字等に分かれたとみる地域は、人口の表で都道府県ごとに1回決めて、どの表にも当てる
+    carved: dict[tuple[str, str], dict[str, str]] = {}
+    for key, cfg in cfgs.items():
+        if cfg["table"] != catalog["population_total"]["table"]:
+            continue
+        label = cfg.get("label", cfg["period"][:4] + "年")
+        for pref, fs in sorted(_prefecture_files(paths, key, cfg, prefs).items()):
+            keys_by_pref.setdefault(pref, estat_boundary.area_keys(conn, version, pref))
+            found = _carved_areas(conn, fs[0], cfg, catalog["population_total"], keys_by_pref[pref], pref,
+                                  last_census["period"])
+            carved[(cfg["period"], pref)] = {e: UPDATE_CARVED_NOTES[kind].format(label=label, base=base_label)
+                                             for e, kind in found.items()}
+            _add_counts(result, f"{key} 区域が分かれたとみた地域", {
+                **Counter(found.values()),
+                "municipality_codes": sorted({e[5:10] for e, kind in found.items()
+                                              if kind == estat_small_area.CARVED_MUNICIPALITY})})
+    for key, cfg in cfgs.items():
+        files = _prefecture_files(paths, key, cfg, prefs)
+        if not files:
+            result[key] = "元ファイルがないため除外"
+            continue
+        src = register_source(conn, key, cfg, [f for fs in files.values() for f in fs], overrides)
+        period = (cfg["period"], cfg["period"], "point")
+        label = cfg.get("label", cfg["period"][:4] + "年")
+        periods[cfg["period"]] = {"period": cfg["period"], "label": label, "boundary_version": version}
+        notes = (UPDATE_UNMATCHED_NOTE.format(label=label, base=base_label),
+                 UPDATE_REORGANIZED_NOTE.format(label=label, base=base_label))
+        targets = {i: d for i, d in catalog.items()
+                   if d.get("table") == cfg["table"] and "small_area" in d.get("levels", [])}
+        for pref, fs in sorted(files.items()):
+            progress(f"国勢調査 {label}の町丁・字等: {key} {pref}")
+            if pref not in keys_by_pref:
+                keys_by_pref[pref] = estat_boundary.area_keys(conn, version, pref)
+            keys = keys_by_pref[pref]
+            table = estat_small_area.small_area_rows(estat_small_area.read_files_table(
+                fs[0], cfg.get("encoding", "cp932"), names=True, columns=cfg.get("columns"),
+                dimension=cfg.get("dimension")))
+            split = carved.get((cfg["period"], pref), {})
+            same = {k: e for k, e in estat_small_area.same_name_keys(conn, table, keys, pref).items()
+                    if e not in split}
+            _add_counts(result, f"{key} 境界と合う地域", {"keys": len(same), "boundary_keys": len(keys)})
+            for indicator_id, d in targets.items():
+                missing = _missing_columns(d, table)
+                if missing:
+                    raise KeyError(f"{key}: {indicator_id} の列 {missing} が {fs[0].name} にありません（列名 {table.labels}）")
+                fn = (estat_small_area.ingest_ratio if d["kind"] == "ratio"
+                      else estat_small_area.ingest_counts)
+                r = fn(conn, table, src, indicator_id, d, period, same)
+                r["not_applicable"] = estat_small_area.insert_missing_areas(
+                    conn, keys, table, src, indicator_id, d, period, *notes, notes=split)
+                _add_counts(result, f"{key} {indicator_id}", r)
+    small_areas = {r[0] for r in conn.execute(
+        "SELECT entity_id FROM boundaries WHERE boundary_version = ? AND entity_id LIKE 'area-%'", (version,))}
+    tables = {c["table"] for c in cfgs.values()}
+    for period, pseudo in sorted(periods.items()):
+        for indicator_id, d in catalog.items():
+            if "small_area" not in d.get("levels", []):
+                continue
+            if d["kind"] == "density" and catalog[d["numerator"]].get("table") in tables:
+                result[f"{pseudo['label']} 町丁・字等 {indicator_id}"] = {"rows": derive_density(
+                    conn, indicator_id, d, catalog[d["numerator"]], version, period, entity_prefix="area-")}
+            elif d["kind"] == "change" and catalog[d["base"]].get("table") in tables:
+                # 前回（最新の境界の時点）の値は同じ境界の上にあるので、どの町丁・字等も比べられる
+                result[f"{pseudo['label']} 町丁・字等 {indicator_id}"] = derive_change(
+                    conn, indicator_id, d, catalog[d["base"]], [last_census, pseudo],
+                    {last_census["period"]: small_areas}, entity_prefix="area-")
     return result
 
 
@@ -267,7 +392,7 @@ def _ingest_other_sources(conn, paths: Paths, sources: dict, catalog: dict,
                         "estat_housing_stock", "estat_housing_members", "mhlw_tfr", "mhlw_life_table", "estat_census_history",
                         "estat_economic_census", "estat_economic_census_town_industry",
                         "estat_economic_census_municipal_industry", "ssds_municipal", "mhlw_medical_facilities", "mhlw_care_facilities",
-                        "mlit_city_parks", "mlit_sewerage", "cfa_child_medical", "digital_water_supply", "mlit_landsurvey", "jma_normals", "npa_crime_stats",
+                        "mlit_city_parks", "mlit_sewerage", "env_waste", "mhlw_kaigo_jigyo", "cfa_child_medical", "digital_water_supply", "mlit_landsurvey", "jma_normals", "npa_crime_stats",
                         "police_crime_opendata", "mext_school_aid", "maff_agri_output", "maff_agri_prefecture",
                         "meti_manufacturing",
                         "estat_commerce", "mlit_airports", "mlit_airport_locations", "mlit_ports", "wikidata_ports",
@@ -362,6 +487,11 @@ def _ingest_other_sources(conn, paths: Paths, sources: dict, catalog: dict,
             result[key] = mlit_parks.ingest(conn, files[0], src, catalog, (cfg["period"], cfg["period"], "point"))
         elif kind == "mlit_sewerage":
             result[key] = mlit_sewerage.ingest(conn, files[0], src, catalog, cfg["period"])
+        elif kind == "env_waste":
+            y = int(cfg["fiscal_year"])
+            result[key] = env_waste.ingest(conn, files[0], src, catalog, (f"{y}-04-01", f"{y + 1}-03-31", "fiscal_year"))
+        elif kind == "mhlw_kaigo_jigyo":
+            result[key] = mhlw_kaigo_jigyo.ingest(conn, files, src, catalog, (cfg["period"], cfg["period"], "point"))
         elif kind == "cfa_child_medical":
             result[key] = cfa_child_medical.ingest(conn, files[0], src, catalog, cfg["period"])
         elif kind == "digital_water_supply":

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
@@ -87,13 +88,21 @@ FILES_SECRET = "秘匿地域"
 FILES_MERGED = "合算地域あり"
 
 
-def read_files_table(path: Path, encoding: str = "cp932") -> Table:
+def read_files_table(path: Path, encoding: str = "cp932", names: bool = False,
+                     columns: dict[str, str] | None = None, dimension: str | None = None) -> Table:
     """e-Stat「ファイル」の小地域集計CSVを、統計GISの表と同じ列（KEY_CODE・HTKSYORI 等）に読み替える。
 
     形式（令和2年国勢調査 第13表、平成27年 第13表で確認、2026-10-03）: 先頭列は行番号、4行目が列名。
     男女（総数・男・女）ごとに行が分かれるので「総数」の行だけ使う。男女の列がない表（第2表）は全行を使う。
     第2表は5行目が列名で、列名が「-」の列（外国人人口・世帯数）は4行目の分類名を使う。地域コードは
     市区町村コード5桁＋町丁字コード（町・字は4桁、丁目は6桁、市区町村は「-」）。
+    令和7年（2025年）の表（2026-12-04 に東京都・北海道などの第1-2〜8-1表で確認）も同じ形で、列名の行は表によって
+    4〜6行目。第1-2表には秘匿処理の列がない（秘匿しない）ので空とみなす。
+
+    names: 町丁・字等の名前（大字・町名＋字・丁目名、「-」は空）を S_NAME の列に入れる（#263 で境界の名前と比べる）
+    columns: 列名の読み替え（読み替え後の列名 → 表の列名。例: 2025年の「民営の借家」を「民営借家」に）
+    dimension: 分類の列（例: 第6-1表の「世帯員の年齢による世帯の種類」）。分類ごとに行が分かれる表を、地域ごとの1行に
+      まとめ、列名を「分類/列名」にする（例: 「うち18歳未満世帯員のいる一般世帯/総数」）
     """
     text = path.read_bytes().decode(encoding)
     records = list(csv.reader(io.StringIO(text)))
@@ -113,17 +122,46 @@ def read_files_table(path: Path, encoding: str = "cp932") -> Table:
         seen[v] = seen.get(v, 0) + 1
         if seen[v] > 1:
             values[i] = f"{v}#{seen[v]}"
-    labels = ["KEY_CODE", "HTKSYORI", "HTKSAKI", "GASSAN", *values]
-    rows = []
+
+    def cell(r: list[str], name: str) -> str:
+        return r[col[name]].strip() if name in col else ""
+
+    def town_name(r: list[str]) -> str:
+        parts = [cell(r, "大字・町名"), cell(r, "字・丁目名")]
+        return "".join(p for p in parts if p not in ("", "-"))
+
+    meta = ["KEY_CODE", "HTKSYORI", "HTKSAKI", "GASSAN"] + (["S_NAME"] if names else [])
+    rows: list[dict[str, str]] = []
+    by_key: dict[str, dict[str, str]] = {}   # dimension のとき、地域コード → まとめた行
     for r in records[header_at + 1:]:
-        if len(r) < len(header) or ("男女" in col and r[col["男女"]].strip() != "総数"):
+        if len(r) < len(header) or ("男女" in col and cell(r, "男女") != "総数"):
             continue
-        town = r[col["町丁字コード"]].strip()
-        key = r[col["市区町村コード"]].strip() + ("" if town in ("", "-") else town)
-        flag = r[col["秘匿処理"]].strip()
+        town = cell(r, "町丁字コード")
+        key = cell(r, "市区町村コード") + ("" if town in ("", "-") else town)
+        flag = cell(r, "秘匿処理")
         flag = SECRET_FLAG if flag == FILES_SECRET else MERGED_FLAG if flag == FILES_MERGED else ""
-        rows.append(dict(zip(labels, [key, flag, r[col["秘匿先情報"]].strip(),
-                                      r[col["合算地域"]].strip(), *r[first_value:]])))
+        row = dict(zip(meta, [key, flag, cell(r, "秘匿先情報"), cell(r, "合算地域")]
+                       + ([town_name(r)] if names else [])))
+        if dimension:
+            kind = normalize_label(cell(r, dimension))
+            if key not in by_key:
+                by_key[key] = row
+                rows.append(row)
+            by_key[key].update({f"{kind}/{v}": x for v, x in zip(values, r[first_value:])})
+        else:
+            row.update(zip(values, r[first_value:]))
+            rows.append(row)
+    labels = meta + ([k for k in rows[0] if k not in meta] if dimension and rows else values)
+    if columns:
+        normalized = {normalize_label(l): l for l in labels}
+        renames = {}
+        for target, source in columns.items():
+            label = normalized.get(normalize_label(source))
+            if label is None:
+                raise KeyError(f"{path.name}: 列 {source} がありません。列名: {labels}")
+            renames[label] = target
+        labels = [renames.get(l, l) for l in labels]
+        rows = [{renames.get(k, k): v for k, v in r.items()} for r in rows]
     return Table(labels, rows)
 
 
@@ -221,7 +259,7 @@ def match_rows(conn, table: Table, keys: dict[str, str] | None = None
     return matched, unmatched
 
 
-_META = {"KEY_CODE", "HTKSYORI", "HTKSAKI", "GASSAN"}
+_META = {"KEY_CODE", "HTKSYORI", "HTKSAKI", "GASSAN", "S_NAME"}
 
 
 def _towns(table: Table) -> tuple[dict[str, list[str]], dict[str, dict[str, str]]]:
@@ -288,6 +326,176 @@ def _combine(entity_id: str, rows: list[dict[str, str]], table: Table, keys: dic
         else:
             out[label] = str(sum(c.value for c in cells))
     return out
+
+
+# 漢数字（町丁・字等の名前の「一丁目」「十二丁目」など）
+_KANJI_DIGITS = {"〇": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_KANJI_NUMBER = re.compile("[〇一二三四五六七八九十]+")
+
+
+def _kanji_number(m: re.Match) -> str:
+    text = m.group(0)
+    if "十" not in text:
+        return "".join(str(_KANJI_DIGITS[c]) for c in text)
+    tens, _, ones = text.partition("十")
+    if "十" in ones or len(tens) > 1 or len(ones) > 1:
+        return text   # 「十十」のような数でない並び
+    return str((_KANJI_DIGITS[tens] if tens else 1) * 10 + (_KANJI_DIGITS[ones] if ones else 0))
+
+
+def town_name_key(name: str) -> str:
+    """町丁・字等の名前を比べるための形。2020年の境界の名前（「丸の内１丁目」）と2025年の表の名前（大字・町名
+    「丸の内」＋字・丁目名「一丁目」）をそろえる: 全角・半角、空白、「ヶ・ケ」「ヵ・カ」の違いをなくし、漢数字を
+    算用数字にする（両方の名前を同じように変えるので、名前の中の漢数字も同じ形になる）。"""
+    text = unicodedata.normalize("NFKC", name or "")
+    text = "".join(text.split()).replace("ヶ", "ケ").replace("ヵ", "カ")
+    return _KANJI_NUMBER.sub(_kanji_number, text)
+
+
+def small_area_rows(table: Table) -> Table:
+    """町丁・字等の行だけ（都道府県・市区町村の行を除く）。"""
+    return Table(table.labels, [r for r in table.rows if len(r["KEY_CODE"].strip()) > 5], table.prefecture_rows)
+
+
+def same_name_keys(conn: sqlite3.Connection, table: Table, keys: dict[str, str], pref: str) -> dict[str, str]:
+    """境界の KEY_CODE → 町丁・字等の地域ID（estat_boundary.area_keys）のうち、表の同じ地域コードの行の名前
+    （S_NAME。read_files_table の names）が、境界の名前と同じものだけを返す（#263）。
+
+    境界より新しい時点の表（2025年の小地域集計を2020年の境界に重ねる）で、地域コードが同じでも区域が変わった
+    町丁・字等（コードを別の町に付け直した、町名を変えたなど）に値を入れないため。丁目のない町・字（境界の
+    KEY_CODE の末尾が 00）は表の町・字の行（9桁）と比べる。名前のない地域（境界・表とも）は市区町村の名前で比べる。
+    同じ名前でまとめた地域（#183）は、まとめた KEY_CODE がすべて合うときだけ残す。"""
+    rows = {r["KEY_CODE"].strip(): r for r in table.rows}
+    names = {r[0]: (r[1], r[2]) for r in conn.execute(
+        """SELECT a.entity_id, a.name, m.name FROM entities a JOIN entities m ON m.entity_id = a.parent_id
+           WHERE a.entity_type = 'small_area' AND a.entity_id LIKE ?""", (f"area-{pref}%",))}
+    ok: set[str] = set()
+    for key, entity_id in keys.items():
+        row = rows.get(key) or (rows.get(key[:9]) if len(key) == 11 and key.endswith("00") else None)
+        if row is None or entity_id not in names:
+            continue
+        name, muni = names[entity_id]
+        if town_name_key(row.get("S_NAME") or muni) == town_name_key(name or muni):
+            ok.add(key)
+    members: dict[str, list[str]] = {}
+    for key, entity_id in keys.items():
+        members.setdefault(entity_id, []).append(key)
+    return {k: e for k, e in keys.items() if all(m in ok for m in members[e])}
+
+
+# 新しい町丁・字等の名前が、もとの町丁・字等の名前のあとに続ける形（「愛野」→「愛野南一丁目」「谷保」→「谷保四丁目」）
+_CARVED_SUFFIX = re.compile(r"\d|[東西南北](\d|$)|第\d")
+CARVED_DROP = 0.5          # 市区町村全体の増え方から見込む人口のこの割合を下回った町丁・字等
+CARVED_MIN_BEFORE = 20     # 前回の人口がこれより少ない町丁・字等は、人口の減り方では見ない
+CARVED_TOLERANCE = (100, 0.01)   # 割り当てられない新しい町丁・字等の人口の許容（人、市区町村の人口の割合）
+CARVED, CARVED_MUNICIPALITY = "carved", "municipality"
+
+
+def carved_areas(table: Table, keys: dict[str, str], same: dict[str, str], names: dict[str, str],
+                 before: dict[str, float], column: str, merged: dict[str, str] | None = None) -> dict[str, str]:
+    """境界より新しい時点の表（2025年の小地域集計）で、地域コード・名前は境界と同じでも、区域の一部が新しい
+    町丁・字等（境界にない地域コードの行）に分かれたとみられる地域ID → CARVED / CARVED_MUNICIPALITY（#263）。
+
+    新しい町丁・字等の境界はまだないので、もとの町丁・字等を次の順に推定する（2026-12-04 に全国の表と2020年の
+    境界で、新しい町丁・字等に人口がある市区町村 218 で確かめた決まり）:
+      1. 新しい町丁・字等の名前が、もとの名前のあとに丁目・方角などを続けた形（「愛野」→「愛野南一丁目」）
+      2. 前回より人口が大きく減った（市区町村全体の増え方から見込む人口の半分未満）
+      3. 1・2 で見た町丁・字等と、値を入れない町丁・字等（名前が変わった・表にない）の区域に、割り当てられない
+         新しい町丁・字等の人口が収まらないときは、同じ町・字（地域コードの9桁が同じ）の丁目
+      4. それでも収まらない市区町村は、どの町丁・字等から分かれたか分からないので、すべて CARVED_MUNICIPALITY
+    table は市区町村の行を含む表（人口の列 column）。keys は境界の KEY_CODE → 地域ID、same は same_name_keys の結果、
+    names は地域ID → 名前、before は地域ID → 前回（境界の時点）の人口。merged は前回に秘匿処理で値を合算した
+    地域ID → 合算先の地域ID（合算先の前回の人口は秘匿した地域の人口を含むので、今回も足して比べる）。"""
+    rows = {r["KEY_CODE"].strip(): r for r in table.rows}
+    pop = {k: parse_cell(r.get(column, "")).value or 0.0 for k, r in rows.items()}
+    towns = [k for k in rows if len(k) > 5]
+    parents = {k[:9] for k in towns if len(k) == 11}
+    children: dict[str, list[str]] = {}
+    for k in towns:
+        if len(k) == 11:
+            children.setdefault(k[:9], []).append(k)
+    leaves = {k for k in towns if not (len(k) == 9 and k in parents)}
+    # 値を入れる地域が使う行（丁目に分かれた町・字の行は、その丁目の行）
+    hits: dict[str, set[str]] = {}
+    for key, entity_id in same.items():
+        hit = key if key in rows else (key[:9] if len(key) == 11 and key.endswith("00") and key[:9] in rows else None)
+        if hit:
+            hits.setdefault(entity_id, set()).add(hit)
+    covered: set[str] = set()
+    for hs in hits.values():
+        for h in hs:
+            covered |= set(children[h]) if h in parents else {h}
+    after = {e: sum(pop[h] for h in hs if not (h in parents and any(c in hs for c in children[h])))
+             for e, hs in hits.items()}
+    for secret, target in (merged or {}).items():
+        if target in after:
+            after[target] += after.get(secret, 0.0)
+    in_boundary = set(keys) | {k[:9] for k in keys}
+    unused = [k for k in sorted(leaves - covered) if pop[k] > 0]
+    entities = set(keys.values())
+    matched = set(same.values())
+    blocks_of: dict[str, set[str]] = {}
+    for key, entity_id in same.items():
+        blocks_of.setdefault(entity_id, set()).add(key[:9])
+    result: dict[str, str] = {}
+    for city in sorted({k[:5] for k in unused}):
+        new = [k for k in unused if k[:5] == city and k not in in_boundary]
+        if not new or city not in pop:
+            continue   # 新しい町丁・字等がない、または区の再編で市区町村コードが変わった（すべて値なし）
+        mine = {e for e in entities if e[5:10] == city}
+        candidates = mine & matched
+        total = sum(before.get(e, 0) for e in mine)
+        growth = pop[city] / total if total else 1.0
+        renamed = sum(pop[k] for k in unused if k[:5] == city and k in in_boundary)
+        base = {e: town_name_key(names.get(e, "")).removeprefix("大字") for e in candidates}
+        out: set[str] = set()
+        loose: list[str] = []
+        for k in new:
+            name = town_name_key(rows[k].get("S_NAME", "")).removeprefix("大字")
+            src = {e for e, b in base.items() if b and name.startswith(b) and _CARVED_SUFFIX.match(name[len(b):])}
+            out |= src
+            if not src:
+                loose.append(k)
+        out |= {e for e in candidates if before.get(e, 0) >= CARVED_MIN_BEFORE
+                and after.get(e, 0) < CARVED_DROP * growth * before[e]}
+        left = sum(pop[k] for k in loose)
+        tolerance = max(CARVED_TOLERANCE[0], CARVED_TOLERANCE[1] * pop[city])
+
+        def room() -> float:
+            return growth * sum(before.get(e, 0) for e in (mine - matched) | out) - renamed
+
+        if left > room() + tolerance:
+            blocks = {k[:9] for k in loose if len(k) == 11}
+            out |= {e for e in candidates if blocks_of[e] & blocks}
+        if left > room() + tolerance:
+            result.update(dict.fromkeys(candidates, CARVED_MUNICIPALITY))
+        else:
+            result.update(dict.fromkeys(out, CARVED))
+    return result
+
+
+def insert_missing_areas(conn: sqlite3.Connection, keys: dict[str, str], table: Table, source_id: str,
+                         indicator_id: str, definition: dict, period: tuple[str, str, str],
+                         note: str, reorganized_note: str, notes: dict[str, str] | None = None) -> int:
+    """境界の町丁・字等（keys の地域ID）のうち、この時点の値を入れなかった地域に値なし（not_applicable）と理由を書く
+    （地図で「データなし」と見えないように。#263）。表にその市区町村のコードの行が1つもない地域（区の再編で
+    市区町村コードが変わった浜松市など）は reorganized_note、notes にある地域（区域の一部が分かれたとみた地域）は
+    その注記にする。"""
+    done = {r[0] for r in conn.execute(
+        """SELECT entity_id FROM observations WHERE indicator_id = ? AND definition_version = ?
+             AND period_start = ? AND dimension_key = 'all'""",
+        (indicator_id, definition["definition_version"], period[0]))}
+    cities = {r["KEY_CODE"].strip()[:5] for r in table.rows}
+    n = 0
+    for entity_id in sorted(set(keys.values()) - done):
+        insert_observation(
+            conn, entity_id=entity_id, indicator_id=indicator_id,
+            definition_version=definition["definition_version"],
+            period_start=period[0], period_end=period[1], period_kind=period[2],
+            value=None, status="not_applicable", source_id=source_id,
+            method_note=(notes or {}).get(entity_id) or (note if entity_id[5:10] in cities else reorganized_note))
+        n += 1
+    return n
 
 
 def ingest_counts(conn: sqlite3.Connection, table: Table, source_id: str, indicator_id: str,

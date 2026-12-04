@@ -20,6 +20,7 @@ import re
 import ssl
 import sys
 import time
+import http.client
 import http.cookiejar
 import urllib.error
 import urllib.parse
@@ -144,6 +145,14 @@ def _is_legacy_renegotiation(e: Exception) -> bool:
     return "UNSAFE_LEGACY_RENEGOTIATION_DISABLED" in str(getattr(e, "reason", e))
 
 
+def _retry_incomplete(url: str, e: http.client.IncompleteRead, attempt: int) -> None:
+    """転送が途中で切れたとき（大きなファイルで相手が接続を切った。2026-12-04 東京都の街路樹 CSV）。接続断と同じく
+    間をあけてやり直す。最後は OSError（ConnectionError）にして、前回の取得分があればそれを使えるようにする。"""
+    if attempt == RETRIES - 1:
+        raise ConnectionError(f"{url}: 転送が途中で切れました（{len(e.partial):,} バイトまで）") from e
+    time.sleep(5 * (attempt + 1))
+
+
 def download(url: str) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     context = None
@@ -151,6 +160,8 @@ def download(url: str) -> bytes:
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT, context=context) as res:
                 return res.read()
+        except http.client.IncompleteRead as e:
+            _retry_incomplete(url, e, attempt)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             if context is None and _is_legacy_renegotiation(e):
                 context = _legacy_tls_context()   # その接続のときだけ古い方式を許して、すぐにやり直す
@@ -173,6 +184,8 @@ def cookie_downloader():
             try:
                 with opener.open(req, timeout=TIMEOUT) as res:
                     return res.read()
+            except http.client.IncompleteRead as e:
+                _retry_incomplete(url, e, attempt)
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
                 retry = (not isinstance(e, urllib.error.HTTPError) or e.code >= 500
                          or e.code in (302, 403) and attempt == 0)
