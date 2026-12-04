@@ -96,52 +96,63 @@ def pdf_text(label, url, pats, width=100, limit=12, leg=False):
             print("   ", x)
 
 
-# --- 既存の系列 ---
-for name in ["GSI-menseki20261001.pdf", "R8_10_mencho.csv", "R8_07_mencho.csv"]:
-    st, ct, b = fetch_leg("https://www.gsi.go.jp/KOKUJYOHO/MENCHO/backnumber/" + name)
-    print("EXISTS gsi", name, st, ct[:40], len(b))
-st, ct, b = fetch_leg("https://www.gsi.go.jp/KOKUJYOHO/MENCHO-title.htm")
-t = text_of(b) if st == 200 else ""
-print("CHK gsi_title", st, [t[max(0, m.start()-40):m.end()+60] for m in re.finditer(r"令和\d+年\d+月\d+日", t)][:6])
-links("gsi_title_links", "https://www.gsi.go.jp/KOKUJYOHO/MENCHO-title.htm", r"(mencho|menseki)", leg=True, limit=10)
 
-links("cal_root", "https://www.e-stat.go.jp/release-calendar", r"release-calendar", limit=30)
-check("cal_census_1218", "https://www.e-stat.go.jp/release-calendar/detail/00200521/202612181400", [r"(国勢調査|移動人口|小地域)[^ ]{0,80}"], limit=8)
+def head_req(label, url):
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(url, headers=UA, method="HEAD"), timeout=60)
+        print("HEAD", label, r.status, r.headers.get("Content-Type", "")[:40], r.headers.get("Content-Length"), r.headers.get("Last-Modified"))
+    except urllib.error.HTTPError as e:
+        print("HEAD", label, e.code)
+    except Exception as e:
+        print("HEAD", label, 0, str(e)[:80])
 
-links("estat_school_years", "https://www.e-stat.go.jp/stat-search/files?page=1&toukei=00400001&tstat=000001011528", r"(year=|tclass1=)", limit=15)
-links("estat_care_years", "https://www.e-stat.go.jp/stat-search/files?page=1&toukei=00450042&tstat=000001029805", r"(year=|tclass1=)", limit=15)
-links("estat_census2025_t1", "https://www.e-stat.go.jp/stat-search/files?page=1&toukei=00200521&tstat=000001230925", r"tclass1=", limit=30)
-links("gis2025_stats", "https://www.e-stat.go.jp/gis/statmap-search?page=1&type=1&toukeiCode=00200521&toukeiYear=2025&aggregateUnit=A&serveyId=A002005212025", r"statsId=", limit=40)
-links("gis2025_boundary", "https://www.e-stat.go.jp/gis/statmap-search?page=1&type=2&aggregateUnitForBoundary=A&toukeiCode=00200521&toukeiYear=2025&serveyId=A002005212025&coordsys=1&format=shape&datum=2011", r"(dlserveyId|code=)", limit=8)
-links("gis_years", "https://www.e-stat.go.jp/gis/statmap-search?type=2", r"toukeiYear=", limit=30)
 
-check("parks", "https://www.mlit.go.jp/toshi/park/toshi_parkgreen_tk_000156.html", [r"令和[0-9]+年度末[^ ]{0,30}", r"更新[^ ]{0,30}"], limit=6)
-links("parks_links", "https://www.mlit.go.jp/toshi/park/toshi_parkgreen_tk_000156.html", r"\.(xlsx|xls|pdf)", limit=10)
-check("meti_kozo", "https://www.meti.go.jp/statistics/tyo/kougyo/index.html", [r"202[5-7]年[^ ]{0,50}"], limit=10)
-check("maff_shotoku", "https://www.maff.go.jp/j/tokei/kouhyou/nougyou_sansyutu/", [r"令和[67]年[^ ]{0,50}"], limit=8)
-check("road_census", "https://www.mlit.go.jp/road/census/r7/index.html", [r"令和7年度[^ ]{0,60}", r"公表[^ ]{0,40}"], limit=6)
-check("road_census_top", "https://www.mlit.go.jp/road/ir/ir-data/ir-data.html", [r"令和[3-8]年度[^ ]{0,40}"], limit=6)
-check("nlftp_s12", "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2025.html", [r"(20\d\d|令和\d+)年(度)?[^ ]{0,30}"], limit=8)
-check("nlftp_p29", "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-P29-2025.html", [r"(20\d\d|令和\d+)年(度)?[^ ]{0,30}"], limit=4)
-pdf_text("ksj_r8_release", "https://nlftp.mlit.go.jp/ksj/pdf/R8_release.pdf", [r"(新規|更新)[^ ]{0,80}", r"(学校|医療|駅|福祉|避難|公園)[^ ]{0,60}"], width=60, limit=20)
-check("isj", "https://nlftp.mlit.go.jp/isj/", [r"令和[78]年[^ ]{0,40}", r"202[56]年[^ ]{0,40}", r"\d+\.\d[ab][^ ]{0,20}"], limit=6)
-check("cfa_child_med", "https://www.cfa.go.jp/policies/boshihoken/iryouhi", [r"令和[789]年度[^ ]{0,60}"], limit=6)
-check("mext_aid", "https://www.mext.go.jp/a_menu/shotou/career/05010502/017.htm", [r"令和[789]年度[^ ]{0,60}"], limit=6)
+def anchors(label, url, href_pat, text_pat=None, limit=60):
+    st, ct, b = fetch(url)
+    if st != 200:
+        print("ANC", label, "STATUS", st, ct[:80]); return
+    s = b.decode("utf-8", "replace")
+    n = 0
+    for m in re.finditer(r'<a\s[^>]*?href="([^"]*' + href_pat + r'[^"]*)"[^>]*>(.*?)</a>', s, flags=re.S):
+        t = unicodedata.normalize("NFKC", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(2)))).strip()
+        if text_pat and not re.search(text_pat, t):
+            continue
+        print("ANC", label, t[:120], "|", m.group(1).replace("&amp;", "&")[:170])
+        n += 1
+        if n >= limit: break
+    print("ANC", label, "count", n)
 
-# --- 新しい候補 ---
-check("agri2025", "https://www.maff.go.jp/j/tokei/census/afc/2025/index.html", [r"(確定値|概数値|市町村|e-Stat|農業集落)[^ ]{0,60}", r"令和[78]年\d+月\d+日[^ ]{0,40}"], limit=12)
-links("agri2025_links", "https://www.maff.go.jp/j/tokei/census/afc/2025/index.html", r"(e-stat|\.html|\.xlsx)", limit=30)
-check("agri_press_260331", "https://www.maff.go.jp/j/press/tokei/census/260331.html", [r"2025年農林業センサス[^ ]{0,80}", r"(確定|概数)[^ ]{0,60}"], limit=6)
-check("ishi24", "https://www.mhlw.go.jp/toukei/saikin/hw/ishi/24/index.html", [r"令和[78]年\d+月\d+日[^ ]{0,40}", r"(市区町村|e-Stat|二次医療圏|統計表)[^ ]{0,60}"], limit=8)
-check("ishi_list", "https://www.mhlw.go.jp/toukei/list/33-20.html", [r"令和[678]年[^ ]{0,60}", r"(市区町村|e-Stat)[^ ]{0,60}"], limit=8)
-check("waste_r6", "https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html", [r"令和[678]年度[^ ]{0,60}", r"(市町村|組合|全体集計|調査結果)[^ ]{0,60}"], limit=10)
-links("waste_r6_links", "https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html", r"\.(xlsx|xls|zip|csv)", limit=20)
-check("waste_top", "https://www.env.go.jp/recycle/waste_tech/ippan/stats.html", [r"令和[678]年度[^ ]{0,60}"], limit=8)
-check("kaigo_jigyo24", "https://www.mhlw.go.jp/topics/kaigo/osirase/jigyo/24/index.html", [r"(保険者|市町村|e-Stat|統計表|公表)[^ ]{0,60}", r"令和[78]年\d+月\d+日[^ ]{0,40}"], limit=10)
-links("kaigo_jigyo24_links", "https://www.mhlw.go.jp/topics/kaigo/osirase/jigyo/24/index.html", r"\.(xlsx|xls|csv|zip|html)", limit=25)
-check("mynumber", "https://www.soumu.go.jp/kojinbango_card/kofujokyo.html", [r"令和[78]年\d+月末[^ ]{0,40}"], limit=6)
-links("mynumber_links", "https://www.soumu.go.jp/kojinbango_card/kofujokyo.html", r"\.(xlsx|xls|csv|pdf)", limit=10)
-check("fit_portal", "https://www.fit-portal.go.jp/publicinfosummary", [r"(20\d\d|令和\d+)年\d+月[^ ]{0,40}", r"市町村[^ ]{0,60}"], limit=8)
-links("fit_portal_links", "https://www.fit-portal.go.jp/publicinfosummary", r"\.(xlsx|xls|csv|zip)", limit=10)
-check("teiin", "https://www.soumu.go.jp/iken/teiin.html", [r"令和[78]年[^ ]{0,60}"], limit=6)
-check("lasp", "https://www.soumu.go.jp/iken/kyuyo.html", [r"令和[78]年[^ ]{0,60}"], limit=6)
+
+E = "https://www.e-stat.go.jp/stat-search/files?page=1&"
+anchors("school", E + "toukei=00400001&tstat=000001011528", r"tclass1=", r"\S")
+anchors("care", E + "toukei=00450042&tstat=000001029805", r"tclass[12]=", r"\S")
+anchors("census25_t1", E + "toukei=00200521&tstat=000001230925", r"tclass[12]=", r"\S")
+anchors("census25_249508", E + "toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926&tclass2=000001249508", r"tclass3=", r"\S", limit=8)
+anchors("ishi", E + "toukei=00450026", r"tstat=", r"\S", limit=20)
+anchors("kaigo_jigyo", E + "tstat=000001031648", r"(tclass1=|year=)", r"\S", limit=20)
+anchors("agri_census", E + "toukei=00500209", r"tstat=", r"\S", limit=20)
+for code in ["00400001", "00450041", "00450042", "00500209", "00250012", "00600280", "00200521", "00450026"]:
+    anchors("cal_" + code, "https://www.e-stat.go.jp/release-calendar/statistics/" + code, r"release-calendar/detail", r"\S", limit=8)
+check("estat_update_info", "https://www.e-stat.go.jp/help/data-definition-information/update-information", [r"(令和7年|2025年)国勢調査[^ ]{0,80}", r"小地域[^ ]{0,80}"], limit=10)
+check("census_kekka_full", "https://www.stat.go.jp/data/kokusei/2025/kekka.html", [r"小地域集計.{0,900}"], width=0, limit=2)
+check("waste_press", "https://www.env.go.jp/press/press_03502.html", [r"令和\d+年\d+月\d+日", r"一般廃棄物[^ ]{0,80}"], limit=4)
+anchors("waste_r6_city", "https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html", r"\.xlsx?", r"市町村|全体", limit=12)
+check("waste_r6_date", "https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html", [r"(令和\d+年\d+月\d+日|20\d\d年\d+月\d+日|更新)[^ ]{0,40}"], limit=5)
+head_req("s12_26", "https://nlftp.mlit.go.jp/ksj/gml/data/S12/S12-26/S12-26_GML.zip")
+head_req("s12_25", "https://nlftp.mlit.go.jp/ksj/gml/data/S12/S12-25/S12-25_GML.zip")
+check("s12_2025_page", "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2025.html", [r"\S{0,20}年度\S{0,20}"], limit=3)
+check("s12_2024_page", "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2024.html", [r"S12-2\d[^ ]{0,30}", r"(20\d\d|令和\d+)年(度)?[^ ]{0,30}"], limit=6)
+head_req("p29_25_13", "https://nlftp.mlit.go.jp/ksj/gml/data/P29/P29-25/P29-25_13_GML.zip")
+check("ksj_index_new", "https://nlftp.mlit.go.jp/ksj/index.html", [r"(新着|更新|公開)[^ ]{0,80}"], limit=12)
+head_req("isj_oaza_20a", "https://nlftp.mlit.go.jp/isj/dls/data/20.0a/13000-20.0a.zip")
+head_req("isj_block_25a", "https://nlftp.mlit.go.jp/isj/dls/data/25.0a/13000-25.0a.zip")
+head_req("isj_oaza_19b", "https://nlftp.mlit.go.jp/isj/dls/data/19.0b/13000-19.0b.zip")
+CK = "https://catalog.data.metro.tokyo.lg.jp/api/3/action/package_search?rows=6&sort=metadata_modified%20desc&q="
+for q in ["社会福祉施設等一覧", "東京都公立学校一覧", "卒業者の進路状況"]:
+    st, ct, b = fetch(CK + urllib.parse.quote(q))
+    try:
+        res = json.loads(b)["result"]["results"]
+        for r in res:
+            print("CKAN", q, r["name"], r["title"][:70], r.get("metadata_modified", "")[:10])
+    except Exception as e:
+        print("CKAN", q, "ERR", st, str(e)[:80])
