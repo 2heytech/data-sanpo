@@ -204,13 +204,6 @@ def show_csv(label, url, enc="cp932", n=9):
 
 
 
-anchors("envtop", "https://www.env.go.jp/", r"", text_pat="利用規約|著作権", limit=5)
-st, ct, b = fetch("https://www.env.go.jp/")
-s = b.decode("utf-8", "replace")
-m = re.search(r'<a\s[^>]*href="([^"]+)"[^>]*>\s*利用規約', s)
-if m:
-    u = urllib.parse.urljoin("https://www.env.go.jp/", m.group(1))
-    print("TERMS URL", u)
-    check("terms", u, [r"政府標準利用規約", r"クリエイティブ・コモンズ|CC BY", r"出典", r"商用"], width=200, limit=4)
-check("ippan", "https://www.env.go.jp/recycle/waste_tech/ippan/index.html", [r"令和6年度", r"公表", r"利用"], width=120, limit=4)
-check("stats", "https://www.env.go.jp/recycle/waste_tech/ippan/stats.html", [r"令和6年度", r"更新|公表"], width=120, limit=6)
+check("kaigourl", "https://www.e-stat.go.jp/stat-search/files?page=1&layout=datalist&tstat=000001031648&tclass1=000001246736", [r"介護保険事業状況報告", r"令和6年度", r"保険者別"], width=60, limit=3)
+check("r6url", "https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html", [r"令和6年度", r"市町村"], width=60, limit=3)
+check("ippanurl", "https://www.env.go.jp/recycle/waste_tech/ippan/index.html", [r"一般廃棄物処理実態調査"], width=60, limit=2)
