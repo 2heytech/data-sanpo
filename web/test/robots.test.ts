@@ -61,6 +61,12 @@ describe("robots.txt", () => {
     }
   });
 
+  it("AdSense の審査・広告のクローラ（Mediapartners-Google）は全ページを読める（#262）", () => {
+    for (const path of ["/", "/areas/muni-17201/", "/indicators/population_total/", "/articles/water-fee/", "/ads.txt"]) {
+      expect(allowed(body, "Mediapartners-Google", path), path).toBe(true);
+    }
+  });
+
   it("掲載前は全部止める", () => {
     expect(robotsBody(false, SITEMAP)).toBe("User-agent: *\nDisallow: /\n");
   });
