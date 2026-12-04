@@ -88,14 +88,16 @@ def validate(conn: sqlite3.Connection, catalog: dict[str, dict]) -> Report:
 
 def _check_sum(conn: sqlite3.Connection, indicator_id: str, rep: Report,
                areas: dict[str, tuple[str, str]] | None = None) -> None:
-    """町丁・字等の合計と市区町村の公表値を比べる（秘匿の合算先を含めれば一致するはず）。
+    """町丁・字等の合計と市区町村の公表値を比べる（秘匿の合算先を含めれば一致するはず）。値なし（not_applicable）の
+    町丁・字等がある市区町村・時点は、合計がそろわないので比べない。
     観測値は指標ごとに1回だけ読み、Python で集計する（観測値のビューどうしを JOIN すると全国で遅い）。"""
     if areas is None:
         areas = _areas(conn)
     published: dict[tuple, float] = {}
     summed: dict[tuple, float] = {}
+    partial: set[tuple] = set()   # 値を入れない町丁・字等がある時点（2025年の境界と合わない町丁・字等など、#263）
     for r in conn.execute(
-            """SELECT entity_id, period_start, period_end, value FROM observations
+            """SELECT entity_id, period_start, period_end, value, status FROM observations
                WHERE indicator_id = ?""", (indicator_id,)):
         a = areas.get(r["entity_id"])
         if a is None:
@@ -106,7 +108,9 @@ def _check_sum(conn: sqlite3.Connection, indicator_id: str, rep: Report,
         elif a[1] is not None:   # 町丁・字等は親の区市町村に足す（年計と複数年の合計は始まりが同じ）
             key = (a[1], r["period_start"], r["period_end"])
             summed[key] = summed.get(key, 0.0) + (r["value"] or 0)
-    for key in sorted(published.keys() & summed.keys()):
+            if r["status"] == "not_applicable":
+                partial.add(key)
+    for key in sorted((published.keys() & summed.keys()) - partial):
         pub, total = published[key], summed[key]
         if pub and abs(total - pub) / pub > 0.005:
             muni, start, end = key

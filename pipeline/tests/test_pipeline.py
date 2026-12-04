@@ -469,7 +469,7 @@ def test_past_census_is_overlaid_on_latest_boundaries(built):
     catalog = load(built, "indicators.json")
     pop = next(i for i in catalog["indicators"] if i["id"] == "population_total")
     assert [p["period"] for p in pop["periods"]] == ["2010-10-01", "2015-10-01", "2020-10-01", "2025-10-01"]
-    assert pop["default_period"] == "2020-10-01"
+    assert pop["default_period"] == "2025-10-01"   # 2025年も町丁・字等まである（#263）
     cells = list(fixture._cells("13199", "見本町", 139.70, 35.66))
     changed = "area-" + cells[fixture.CHANGED_CELL][0]
     new = "area-" + cells[fixture.NEW_CELL][0]
@@ -490,7 +490,7 @@ def test_legend_breaks_are_shared_across_periods(built):
     a = load(built, "values/aged_65_plus_share/2010-10-01/legend.json")
     b = load(built, "values/aged_65_plus_share/2020-10-01/legend.json")
     assert a["levels"]["small_area"]["breaks"] == b["levels"]["small_area"]["breaks"]
-    assert a["pooled_periods"] == 4   # 2010・2015・2020年と2025年（市区町村だけ）
+    assert a["pooled_periods"] == 4   # 2010・2015・2020・2025年
     # 市区町村の区切りも全国で1つ（都道府県ごとには区切らない。#145）
     assert a["levels"]["municipality"]["breaks"] == b["levels"]["municipality"]["breaks"]
     assert all("by_prefecture" not in lv and "zero_prefectures" not in lv for lv in a["levels"].values())
@@ -729,9 +729,9 @@ def test_household_indicators_for_three_censuses(built):
     for ind in ["single_person_household_share", "households_with_children_share", "owner_occupied_share",
                 "private_rented_share", "high_rise_household_share"]:
         assert by[ind]["category"] == "暮らし方"
-        # 2025年（市区町村だけ）もある。住宅の3つは #247 から
+        # 2025年もある。住宅の3つは #247 から、町丁・字等は #263 から
         assert [p["period"] for p in by[ind]["periods"]] == ["2010-10-01", "2015-10-01", "2020-10-01", "2025-10-01"]
-        assert by[ind]["periods"][-1]["levels"] == ["municipality", "prefecture"]
+        assert by[ind]["periods"][-1]["levels"] == ["municipality", "prefecture", "small_area"]
     from tdm.ingest.estat_small_area import read_table
     path = next((built.raw / "census2015_small_area_household_size" / "13").glob("*.txt"))
     src = next(r for r in read_table(path).rows if r["KEY_CODE"] == "13199")
@@ -1535,8 +1535,8 @@ def test_census2025_municipal(built):
     by = {i["id"]: i for i in load(built, "indicators.json")["indicators"]}
     pop = by["population_total"]
     p2025 = next(p for p in pop["periods"] if p["period"] == "2025-10-01")
-    assert p2025["levels"] == ["municipality", "prefecture"]  # 2025年は市区町村（と都道府県）だけ
-    assert pop["default_period"] == "2020-10-01"        # 最初は町丁・字等まである最新の時点を表示
+    assert p2025["levels"] == ["municipality", "prefecture", "small_area"]  # 町丁・字等は小地域集計から（#263）
+    assert pop["default_period"] == "2025-10-01"        # 最初は町丁・字等まである最新の時点を表示
     from tdm.config import load_sources
     cfg = load_sources()
     def src(key):
@@ -1598,9 +1598,76 @@ def test_census2025_municipal(built):
         assert b[code]["主世帯数"] != owned[code]["主世帯数"]   # 持ち家の行ではなく主世帯の行
     high = muni("high_rise_household_share")
     assert high["numerator"] == int(b["13199"]["共同住宅11階建以上"]) and high["denominator"] == int(b["13199"]["主世帯数"])
-    # 町丁・字等は2020年のまま
+    # 町丁・字等の2025年は小地域集計から（#263）
     hp = by["high_rise_household_share"]
-    assert [p["period"] for p in hp["periods"]][-1] == "2025-10-01" and hp["default_period"] == "2020-10-01"
+    assert [p["period"] for p in hp["periods"]][-1] == "2025-10-01" and hp["default_period"] == "2025-10-01"
+
+
+def test_census2025_small_area(built):
+    """2025年の小地域集計（#263）。2020年の境界と地域コード・名前が合う町丁・字等だけ値を入れる。"""
+    from tdm.config import load_sources
+    from tdm.ingest.estat_small_area import read_files_table, small_area_rows
+    cfg = load_sources()
+
+    def table(key, pref="13"):
+        c = cfg[key]
+        path = next((built.raw / key / pref).glob("*.csv"))
+        t = small_area_rows(read_files_table(path, names=True, columns=c.get("columns"), dimension=c.get("dimension")))
+        return {r["KEY_CODE"]: r for r in t.rows}
+
+    def rows(indicator, period="2025-10-01", pref="13"):
+        return {r["entity_id"]: r for r in load(built, f"values/{indicator}/{period}/{pref}.json")["rows"]}
+
+    cells = list(fixture._cells("13199", "見本町", 139.70, 35.66))
+    first, renamed, dropped = (cells[i][0] for i in (0, fixture.CELL25_RENAMED, fixture.CELL25_DROPPED))
+    pop = table("census2025_small_area_population")
+    p25 = rows("population_total")
+    # 名前は「見本町」＋「一丁目」（漢数字）でも、境界の「見本町1丁目」と同じ町丁目として値を入れる
+    assert pop[first]["S_NAME"].endswith("一丁目")
+    assert p25["area-" + first]["value"] == int(pop[first]["総数"])
+    # 地域コードが同じでも名前が違う町丁・字等と、表にない町丁・字等は値なしと理由
+    for key in (renamed, dropped):
+        row = p25["area-" + key]
+        assert row["value"] is None and row["status"] == "not_applicable"
+        assert "2025年の町丁・字等の境界はまだ公表されておらず" in row["note"]
+    assert renamed in pop and dropped not in pop
+    # 2020年の境界にない新しいコードは取り込まない
+    new = "13199" + fixture.CELL25_NEW[0]
+    assert new in pop and "area-" + new not in p25
+    # 市区町村の値は人口等基本集計のまま（町丁・字等の表の市区町村の行は使わない）
+    munis = {r["entity_id"]: r for r in load(built, "values/population_total/2025-10-01/municipalities.json")["rows"]}
+    path = next((built.raw / "census2025_small_area_population" / "13").glob("*.csv"))
+    whole = {r["KEY_CODE"]: r for r in read_files_table(path).rows}["13199"]
+    assert munis["muni-13199"]["value"] != int(whole["総数"])   # 見本の表は市区町村の行を合計からずらしてある
+    # 同じ名前でまとめた町丁目（#183）は、まとめた区域の行を足して1つの地域にする
+    keys14 = list(fixture._cells("14199", "標本町", 139.60, 35.45))
+    p14 = table("census2025_small_area_population", "14")
+    assert fixture.SPLIT_KEY in p14
+    assert rows("population_total", pref="14")["area-" + keys14[0][0]]["value"] == int(p14[keys14[0][0]]["総数"])
+    # 世帯員の年齢による世帯の種類（第6-1表）は行の分類を列にして読む
+    fam = table("census2025_small_area_family_type")
+    kids = rows("households_with_children_share")["area-" + first]
+    assert kids["numerator"] == int(fam[first]["18歳未満世帯員のいる一般世帯総数"])
+    assert kids["denominator"] == int(fam[first]["一般世帯総数"])
+    # 秘匿の町丁・字等は合算先を書く
+    hidden = "area-" + cells[5][0]
+    assert rows("single_person_household_share")[hidden]["status"] == "suppressed"
+    # 人口密度は2020年の境界の面積、増減率は2020年から
+    den25, den20 = rows("population_density")["area-" + first], rows("population_density", "2020-10-01")["area-" + first]
+    assert den25["numerator"] == p25["area-" + first]["value"] and den25["denominator"] == den20["denominator"]
+    change = rows("population_change_rate")["area-" + first]
+    before = rows("population_total", "2020-10-01")["area-" + first]["value"]
+    assert change["denominator"] == before and change["numerator"] == p25["area-" + first]["value"] - before
+    assert rows("population_change_rate")["area-" + renamed]["status"] == "not_applicable"
+
+
+def test_town_name_key():
+    from tdm.ingest.estat_small_area import town_name_key
+    assert town_name_key("丸の内" + "一丁目") == town_name_key("丸の内１丁目") == "丸の内1丁目"
+    assert town_name_key("十二丁目") == "12丁目" and town_name_key("二十一丁目") == "21丁目"
+    assert town_name_key("十丁目") == "10丁目" and town_name_key("三十丁目") == "30丁目"
+    assert town_name_key("霞ヶ関 二丁目") == town_name_key("霞ケ関２丁目")
+    assert town_name_key("一ツ橋") == "1ツ橋"   # 名前の中の漢数字も同じ形になる（両方を同じように変える）
 
 
 def test_child_woman_ratio(built):
@@ -3980,6 +4047,43 @@ def test_sewerage(built):
     assert rows["muni-14199"]["value"] is None and rows["muni-14199"]["status"] == "not_applicable"
     prefs = _rows(built, "sewage_treatment_coverage", "2026-03-31", "prefectures")
     assert prefs["pref-13"]["value"] == 99.9 and prefs["pref-14"]["value"] == 98.0
+
+
+def test_waste(built):
+    """1人1日あたりのごみの量とリサイクル率: 量（t）と人口から計算する。区は全体の値しかないので値なし（#264）。"""
+    from tdm.ingest.env_waste import read_table
+    table = read_table(built.raw / "env_waste_2024" / "waste_2024.xlsx")
+    assert set(table) == set(fixture.WASTE) | {"48000"}
+    per = _rows(built, "waste_per_person_day", "2024-04-01")
+    r = per["muni-13299"]
+    assert r["numerator"] == 16000 and r["denominator"] == 50000 * 365   # 計画収集＋直接搬入＋集団回収
+    assert abs(r["value"] - 16000e6 / 50000 / 365) < 0.01
+    assert abs(r["value"] - table["13299"]["per_person"]) < 1   # 表の値（整数）とほぼ同じ
+    rec = _rows(built, "recycling_rate", "2024-04-01")["muni-13299"]
+    assert rec["numerator"] == 1000 + 1800 + 500 and rec["denominator"] == 15500 + 500
+    # 東京都の区・政令指定都市の区は値なし（0 にしない）
+    for ward, word in (("muni-13199", "23区全体"), ("muni-14199", "市全体")):
+        assert per[ward]["value"] is None and per[ward]["status"] == "not_applicable" and word in per[ward]["note"]
+    # 都道府県は市区町村の分子・分母の合計。東京都は区の行（量0）ではなく23区全体の行を足す
+    prefs = _rows(built, "waste_per_person_day", "2024-04-01", "prefectures")
+    assert prefs["pref-13"]["numerator"] == 30000 + 16000 + 95
+    assert prefs["pref-13"]["denominator"] == (100000 + 50000 + 300) * 365
+    assert prefs["pref-14"]["numerator"] == 68000
+    by = {i["id"]: i for i in load(built, "indicators.json")["indicators"]}
+    assert by["recycling_rate"]["periods"][0]["label"] == "2024年度"
+
+
+def test_care_certification_rate(built):
+    """要介護認定率: 第1号被保険者の認定者数 ÷ 第1号被保険者数。保険者の名前で市区町村に合わせる（#265）。"""
+    rows = _rows(built, "care_certification_rate", "2025-03-31")
+    assert rows["muni-13199"]["numerator"] == 3800 and rows["muni-13199"]["denominator"] == 20000
+    assert rows["muni-13199"]["value"] == 19.0   # 第4-1-1表の「その2」（第1号被保険者）の合計。「その1」（総数）ではない
+    # 広域連合で運営している町村と政令指定都市の区は値なし
+    assert rows["muni-13499"]["status"] == "not_applicable" and "広域連合" in rows["muni-13499"]["note"]
+    assert rows["muni-14199"]["status"] == "not_applicable" and "市全体" in rows["muni-14199"]["note"]
+    # 都道府県は広域連合を含む保険者の合計
+    prefs = _rows(built, "care_certification_rate", "2025-03-31", "prefectures")
+    assert prefs["pref-13"]["numerator"] == 3800 + 2520 + 90 and prefs["pref-13"]["denominator"] == 32400
 
 
 def test_child_medical(built):

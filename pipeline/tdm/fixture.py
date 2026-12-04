@@ -140,6 +140,7 @@ def write(directory: Path, seed: int = 42) -> dict[str, Path]:
                             random.Random(f"{seed}-{year}-14"), "14", OTHER_MUNICIPALITIES, pops[year])
         out.update({f"{k}_14": v for k, v in other.items()})
     out.update(_write_census2025(directory, base, pops["2020"]))
+    out.update(_write_census2025_small_area(directory, base))
     out.update(_write_census_imputed_age(directory, pops))
     out.update(_write_census_area(directory, pops))
     out.update(_write_census_foreign(directory))
@@ -198,6 +199,8 @@ def write(directory: Path, seed: int = 42) -> dict[str, Path]:
     out["mhlw_care_2024"] = _write_care(directory)
     out["mlit_parks_2025"] = _write_parks(directory)
     out["mlit_sewerage_2026"] = _write_sewerage(directory)
+    out["env_waste_2024"] = _write_waste(directory)
+    out["mhlw_kaigo_2024"] = _write_kaigo(directory)
     out["cfa_child_medical_2025"] = _write_child_medical(directory)
     out["digital_water_2024"] = _write_water(directory)
     out.update(_write_industry_tables(directory))
@@ -483,6 +486,100 @@ def _write_parks(directory: Path) -> Path:
                      total * 10 / pop if pop else 0.0])
     write_sheets(d / "city_parks_2025.xlsx", {"都道府県別都市公園等整備現況（カントリーパークを含む）": [["見本"]],
                                               "市町村別": rows})
+    return d
+
+
+# 一般廃棄物処理実態調査 市町村集計の「ごみ処理概要」（#264）。コード → (都道府県名, 市区町村名, 総人口,
+# 計画収集量, 直接搬入量, 集団回収量, 直接資源化量, 中間処理後再生利用量)（t）。ごみ処理量は計画収集量＋直接搬入量にする。
+# 東京都の区（サンプル区）は人口だけで量は0、23区全体の量は「東京都23区」（13100）の行。政令指定都市（みほん市）は市全体の行。
+# 函館市は見本の地図にない市（取り込まない）。48000 は全国の合計（区の行を除く）
+WASTE = {"13100": ("東京都", "東京都23区", 100000, 26000, 3000, 1000, 2000, 3500),
+         "13199": ("東京都", "サンプル区", 100000, 0, 0, 0, 0, 0),
+         "13299": ("東京都", "ためし市", 50000, 14000, 1500, 500, 1000, 1800),
+         "13499": ("東京都", "かりの村", 300, 90, 5, 0, 10, 5),
+         "14190": ("神奈川県", "みほん市", 200000, 60000, 5000, 3000, 6000, 7000),
+         "01202": ("北海道", "函館市", 240000, 70000, 6000, 2000, 5000, 9000)}
+
+
+def _write_waste(directory: Path) -> Path:
+    from .xlsx import write_sheets
+    d = directory / "env_waste_2024"
+    d.mkdir(parents=True, exist_ok=True)
+    width = 43
+    group, sub, sub2, unit = ([None] * width for _ in range(4))
+    for i, t in {0: "都道府県名", 1: "地方公共団体コード", 2: "市区町村名", 3: "総人口", 6: "総人口のうち、外国人人口",
+                 7: "ごみ総排出量 (計画収集量+直接搬入量+集団回収量)", 11: "１人１日当たりの排出量", 15: "自家処理量",
+                 16: "ごみ処理量 (直接焼却量+直接最終処分量+焼却以外の中間処理量+直接資源化量)",
+                 28: "減量処理率 (直接資源化量+直接焼却量+焼却以外の中間処理量)/ごみ処理量*100",
+                 29: "中間処理後再生利用量 (焼却施設＋粗大ごみ処理施設+…)",
+                 37: "リサイクル率 Ｒ (直接資源化量+中間処理後再生利用量+集団回収量)/(ごみ処理量+集団回収量)*100",
+                 38: "リサイクル率 Ｒ’", 39: "最終処分量 (直接最終処分量+焼却残渣量+処理残渣量)"}.items():
+        group[i] = t
+    for i, t in {4: "計画収集人口", 5: "自家処理人口", 7: "計画収集量", 8: "直接搬入量", 9: "集団回収量", 10: "合計",
+                 11: "合計 (ごみ総排出量)*10^6/総人口/365", 12: "生活系ごみ", 16: "直接焼却量", 17: "直接最終 処分量",
+                 18: "焼却以外の中間処理量", 26: "直接 資源化量", 27: "合計", 29: "焼却施設", 36: "合計", 39: "直接最終 処分量",
+                 42: "合計"}.items():
+        sub[i] = t
+    sub2[18], sub2[19] = "合計", "粗大ごみ 処理施設"
+    for i in range(3, width):
+        unit[i] = "（人）" if i < 7 else "（g/人日)" if 11 <= i <= 14 else "（％）" if i in (28, 37, 38) else "（ｔ）"
+    rows: list[list] = [["ごみ処理の概要（令和6年度実績）"], [], group, sub, sub2, unit]
+    total = [0.0] * width
+    for code, (pref, name, pop, collected, direct, collect_group, recycled, reused) in WASTE.items():
+        r = [0.0] * width
+        r[:3] = [pref, code, name]
+        discharge, treated = collected + direct + collect_group, collected + direct
+        r[3], r[4] = float(pop), float(pop)
+        r[7], r[8], r[9], r[10] = float(collected), float(direct), float(collect_group), float(discharge)
+        r[11] = round(discharge * 1e6 / pop / 365) if discharge else 0.0
+        r[16], r[26], r[27], r[36] = float(treated - recycled), float(recycled), float(treated), float(reused)
+        r[37] = round((recycled + reused + collect_group) / (treated + collect_group) * 100, 1) if treated else 0.0
+        rows.append(r)
+        if not (code[:2] == "13" and 100 < int(code[2:]) < 200):
+            total = [a + (b if isinstance(b, float) else 0.0) for a, b in zip(total, r)]
+    total[:3] = [None, "48000", "合計"]
+    total[11] = round(total[10] * 1e6 / total[3] / 365)
+    total[37] = round((total[26] + total[36] + total[9]) / (total[27] + total[9]) * 100, 1)
+    rows.append(total)
+    path = d / "waste_2024.xlsx"
+    write_sheets(path, {"ごみ処理概要": rows, "資源化量内訳": [["見本"]]})
+    return path
+
+
+# 介護保険事業状況報告 年報の保険者別の表（#265）。保険者 → (第1号被保険者数, 第1号被保険者の認定者数)。
+# かりの村は「かりの広域連合」で介護保険を運営している（保険者の行がない）例。政令指定都市（みほん市）は市全体の行
+KAIGO = {("東京都", "サンプル区"): (20000, 3800), ("東京都", "ためし市"): (12000, 2520),
+         ("東京都", "かりの広域連合"): (400, 90), ("神奈川県", "みほん市"): (50000, 9000)}
+
+
+def _write_kaigo(directory: Path) -> Path:
+    from .xlsx import write_sheets
+    d = directory / "mhlw_kaigo_2024"
+    d.mkdir(parents=True, exist_ok=True)
+    people = sum(p for p, _ in KAIGO.values())
+    rows = [["第２表　保険者別　第１号被保険者数　（年度末現在）"], [], [None] * 7 + ["（単位：人）"],
+            ["都道府県", "保険者", "計"], [None, None, None, "６５歳以上７５歳未満", "７５歳以上８５歳未満", "８５歳以上"],
+            ["全　 国", None, float(people)]]
+    for i, ((pref, name), (p, _)) in enumerate(KAIGO.items()):
+        if i == 2:
+            rows.append([None, "保険者", "計"])   # ページの区切りでくり返す見出し
+        rows.append([pref, name, float(p), float(p // 2), float(p // 3), float(p - p // 2 - p // 3)])
+    write_sheets(d / "02h.xlsx", {"02h": rows})
+    levels = ["要支援１", "要支援２", "要介護１", "要介護２", "要介護３", "要介護４", "要介護５", "合計"]
+
+    def certified(title: str, heading: str, scale: float) -> list[list]:
+        out = [[f"第４－１－１表　保険者別　要介護（要支援）認定者数　男女計　－総数－　（年度末現在）　（{title}）"], [],
+               ["※　保険者が国民健康保険団体連合会に提出する受給者台帳を基にしたもの"], [None] * 9 + ["（単位：人）"],
+               ["都道府県", "保険者", heading], [None, None, *levels],
+               ["全　 国", None, *[0.0] * 7, float(sum(round(c * scale) for _, c in KAIGO.values()))]]
+        for (pref, name), (_, c) in KAIGO.items():
+            n = round(c * scale)
+            parts = [n // 7] * 6 + [n - n // 7 * 6]
+            out.append([pref, name, *map(float, parts), float(n)])
+        return out
+    # その1（総数。第2号被保険者を含むので少し多い）と、その2（再掲 第1号被保険者）
+    write_sheets(d / "04-1-1h.xlsx", {"04-1-1h①": certified("その１", "総数", 1.02),
+                                      "04-1-1h②": certified("その２", "（再掲）第１号被保険者", 1.0)})
     return d
 
 
@@ -2334,6 +2431,128 @@ def census2025_values(base: dict, seed: int = 42) -> dict[str, dict[str, int]]:
         v.update({"住宅に住む一般世帯": home, "主世帯": main, "持ち家": round(main * rnd.uniform(0.3, 0.7)),
                   "民営借家": round(main * rnd.uniform(0.2, 0.5)), "共同住宅11～14階建": round(main * rnd.uniform(0.05, 0.15)),
                   "共同住宅15階建以上": 0 if city5 == "13499" else round(main * rnd.uniform(0.02, 0.1))})   # 村は「-」
+    return out
+
+
+# 令和7年国勢調査 小地域集計（e-Stat「ファイル」の都道府県ごとの CSV、#263）。2020年の境界の町丁・字等と比べるので、
+# サンプル区の町丁・字等を3つ変える: CELL25_RENAMED は同じ地域コードで名前が違う（コードを付け直した例）、
+# CELL25_DROPPED は表にない（2020年の境界にだけある）、CELL25_NEW は2020年の境界にない新しいコード
+CELL25_RENAMED, CELL25_DROPPED = 9, 10
+CELL25_NEW = ("050001", "新町", "一丁目")
+TOWN25_TABLES = {   # 表番号 → (出典のキーの末尾, 題名, 列名の1行上の分類, 列名, 分類の列)
+    "1-2": ("population", "男女別人口及び世帯数－町丁・字等", ["人口"] * 3 + ["世帯数"], ["総数", "男", "女", "-"], None),
+    "2": ("foreign", "男女別人口、日本人人口、外国人人口及び世帯数－町丁・字等",
+          ["人口"] * 3 + ["日本人人口"] * 3 + ["外国人人口"] * 3 + ["世帯数"], ["総数", "男", "女"] * 3 + ["-"], None),
+    "3": ("age", "男女、年齢（5歳階級）別人口、平均年齢及び総年齢－町丁・字等", ["人口"] * 6,
+          ["総数", "年齢「不詳」", "（再掲）15歳未満", "（再掲）15～64歳", "（再掲）65歳以上", "（再掲）75歳以上"], "男女"),
+    "5-2": ("household_size", "世帯人員の人数別一般世帯数及び一般世帯の1世帯当たり人員－町丁・字等",
+            ["一般世帯数"] * 8 + ["一般世帯の1世帯当たり人員"],
+            ["総数"] + [f"世帯人員が{n}人" for n in range(1, 7)] + ["世帯人員が7人以上", "-"], None),
+    "6-1": ("family_type", "世帯の家族類型、世帯員の年齢による世帯の種類別一般世帯数－町丁・字等", ["一般世帯数"] * 3,
+            ["総数", "核家族世帯", "単独世帯"], "世帯員の年齢による世帯の種類"),
+    "7-1": ("tenure", "住宅の所有の関係別一般世帯数－町丁・字等", ["一般世帯数"] * 6,
+            ["総数", "住宅に住む一般世帯", "主世帯", "持ち家", "公営・都市再生機構・公社の借家", "民営の借家"], None),
+    "8-1": ("building_type", "住宅の建て方別一般世帯数－町丁・字等", ["一般世帯数"] * 6,
+            ["総数", "うち住宅に住む一般世帯", "うち主世帯", "一戸建", "共同住宅", "共同住宅（11階建以上）"], None),
+}
+FAMILY25_KINDS = ["総数", "うち6歳未満世帯員のいる一般世帯", "うち18歳未満世帯員のいる一般世帯"]
+
+
+def _split(total: int, weights: list[int]) -> list[int]:
+    """total を weights の比で整数に分ける（端数は大きい順に配る）。"""
+    raw = [total * w / sum(weights) for w in weights]
+    out = [int(x) for x in raw]
+    for i in sorted(range(len(raw)), key=lambda i: out[i] - raw[i])[:total - sum(out)]:
+        out[i] += 1
+    return out
+
+
+def _write_census2025_small_area(directory: Path, base: dict) -> dict[str, Path]:
+    """2025年の町丁・字等の表（第1-2・2・3・5-2・6-1・7-1・8-1表の形、列は一部）。人口・世帯数は2025年の市区町村の
+    人口・世帯数（census2025_values）を2020年の町丁・字等の人口の比で分ける（町丁・字等の合計が市区町村の値と合う）。
+    市区町村の行（町丁字コード「-」）は取り込まないことを確かめるため、合計から少しずらす。第1-2表には秘匿処理の列がない。"""
+    vals = census2025_values(base)
+    out: dict[str, Path] = {}
+    files: dict[str, dict[str, list[list[str]]]] = {no: {} for no in TOWN25_TABLES}
+    for city5, city_name, town, west, south in MUNICIPALITIES + OTHER_MUNICIPALITIES:
+        pref = city5[:2]
+        cells = list(_cells(city5, town, west, south))
+        pops = _split(vals[city5]["人口"], [base[k][0][0] for k, _, _ in cells])
+        hhs = _split(vals[city5]["世帯数"], [base[k][0][3] for k, _, _ in cells])
+        designated = city_name.split("市")[0] + "市" if "市" in city_name[:-1] and city_name.endswith("区") else "-"
+        areas = []   # (町丁字コード, 地域階層レベル, 大字・町名, 字・丁目名, 人口, 世帯数)
+        for i, ((key, name, _), pop, hh) in enumerate(zip(cells, pops, hhs)):
+            if city5 == "13199" and i == CELL25_DROPPED:
+                continue
+            code = key[5:9] if key.endswith("00") else key[5:]
+            if city5 == "13199" and i == CELL25_RENAMED:
+                name = "改名町"
+            # 丁目の名前は「見本町」＋「一丁目」のように分かれ、漢数字で書く
+            oaza, aza = (name.split("1丁目")[0], "一丁目") if name.endswith("1丁目") else (name, "-")
+            areas.append((code, "4" if len(code) == 6 else "3", oaza, aza, pop, hh))
+        if city5 == "13199":
+            areas.append((*CELL25_NEW[:1], "4", *CELL25_NEW[1:], 120, 60))
+        if SPLIT_KEY.startswith(city5):
+            # 同じ名前でまとめた町丁目（#183）の、町のコードが違う区域（人口0）
+            areas.append((SPLIT_KEY[5:], "4", cells[0][1].split("1丁目")[0], "一丁目", 0, 0))
+        hidden, merge = cells[5][0][5:], cells[6][0][5:]
+        total = (vals[city5]["人口"] + 3, vals[city5]["世帯数"] + 3)
+        place = [PREF_NAMES[pref], designated, city_name]
+        for no, (_, _, _, labels, dim) in TOWN25_TABLES.items():
+            secret = no != "1-2"
+            rows = files[no].setdefault(pref, [])
+            for code, level, oaza, aza, pop, hh in [("-", "1", "-", "-", *total)] + areas:
+                flag, saki, gassan = "", "", ""
+                if secret and code == hidden:
+                    flag, saki = "秘匿地域", merge
+                elif secret and code == merge:
+                    flag, gassan = "合算地域あり", hidden
+                general = max(0, hh - 1)
+                if no == "1-2":
+                    variants = [("", [pop, pop // 2, pop - pop // 2, hh])]
+                elif no == "2":
+                    foreign = pop * 3 // 100
+                    variants = [("", [pop, pop // 2, pop - pop // 2, pop - foreign, (pop - foreign) // 2,
+                                      pop - foreign - (pop - foreign) // 2, foreign, foreign // 2, foreign - foreign // 2, hh])]
+                elif no == "3":
+                    young, old = pop * 12 // 100, pop * 25 // 100
+                    unknown = pop // 100
+                    row = [pop, unknown, young, pop - young - old - unknown, old, old // 2]
+                    variants = [("総数", row), ("男", [v // 2 for v in row]), ("女", [v - v // 2 for v in row])]
+                elif no == "5-2":
+                    one = general * 45 // 100
+                    rest = _split(general - one, [30, 15, 6, 2, 1, 1])
+                    variants = [("", [general, one, *rest, f"{pop / general:.5f}" if general else "-"])]
+                elif no == "6-1":
+                    kids = general * 18 // 100
+                    variants = [(k, [n, n // 2, n // 3]) for k, n in zip(FAMILY25_KINDS, [general, general // 10, kids])]
+                elif no == "7-1":
+                    home = max(0, general - 2)
+                    main = max(0, home - 1)
+                    variants = [("", [general, home, main, main * 45 // 100, main // 10, main * 35 // 100])]
+                else:
+                    home = max(0, general - 2)
+                    main = max(0, home - 1)
+                    variants = [("", [general, home, main, main // 3, main - main // 3, main // 8])]
+                for kind, values in variants:
+                    cells_out = ["X" if flag == "秘匿地域" else ("-" if v == 0 else str(v)) for v in values]
+                    head = [kind] if dim else []
+                    meta = [flag, saki, gassan] if secret else []
+                    rows.append([*head, city5, code, level, *meta, *place, oaza, aza, *cells_out])
+    for no, (suffix, title, above, labels, dim) in TOWN25_TABLES.items():
+        key = f"census2025_small_area_{suffix}"
+        for pref, rows in files[no].items():
+            meta = ["秘匿処理", "秘匿先情報", "合算地域"] if no != "1-2" else []
+            head = ([dim] if dim else []) + ["市区町村コード", "町丁字コード", "地域階層レベル", *meta, "都道府県名",
+                                             "政令市・郡・振興局名", "市区町村名", "大字・町名", "字・丁目名"]
+            pad = [""] * len(head)
+            lines = [["【原数値】令和７年国勢調査　小地域集計　（総務省統計局）"], [f"第{no}表　{title}"],
+                     pad + above, head + labels] + rows
+            path = directory / key / pref / f"s{no.replace('-', '_')}_{pref}.csv"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("w", encoding="cp932", newline="") as f:
+                csv.writer(f).writerows([[str(i + 1), *line] for i, line in enumerate(lines)])
+            out[f"{key}_{pref}"] = path
     return out
 
 

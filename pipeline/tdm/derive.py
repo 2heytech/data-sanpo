@@ -13,18 +13,20 @@ from .regions import prefecture_entity_id
 
 
 def derive_density(conn: sqlite3.Connection, indicator_id: str, definition: dict,
-                   numerator_definition: dict, boundary_version: str, period_start: str) -> int:
-    """period_start 時点の分子を、同じ時点の境界（boundary_version）の面積で割る。"""
+                   numerator_definition: dict, boundary_version: str, period_start: str,
+                   entity_prefix: str = "") -> int:
+    """period_start 時点の分子を、境界（boundary_version）の面積で割る。entity_prefix で地域を絞る
+    （例: "area-" で町丁・字等だけ。2025年の町丁・字等を2020年の境界で割るとき、#263）。"""
     rows = conn.execute(
         """SELECT o.entity_id, o.period_start, o.period_end, o.period_kind, o.value, o.status,
-                  o.source_id, o.coverage_note, b.boundary_id, b.area_m2,
+                  o.source_id, o.coverage_note, o.method_note, b.boundary_id, b.area_m2,
                   b.source_id AS boundary_source
            FROM observations o
            JOIN boundaries b ON b.entity_id = o.entity_id AND b.boundary_version = ?
            WHERE o.indicator_id = ? AND o.definition_version = ? AND o.dimension_key = 'all'
-             AND o.period_start = ?""",
+             AND o.period_start = ? AND o.entity_id LIKE ?""",
         (boundary_version, definition["numerator"], numerator_definition["definition_version"],
-         period_start),
+         period_start, entity_prefix + "%"),
     ).fetchall()
     for r in rows:
         obs = dict(entity_id=r["entity_id"], indicator_id=indicator_id,
@@ -35,7 +37,9 @@ def derive_density(conn: sqlite3.Connection, indicator_id: str, definition: dict
                    coverage_note=r["coverage_note"])
         area_km2 = (r["area_m2"] or 0) / 1_000_000
         if r["value"] is None:
-            obs.update(value=None, status=r["status"])
+            # 値なしの理由（区の再編・境界と合わない町丁・字等など）は分子の行から引き継ぐ
+            obs.update(value=None, status=r["status"],
+                       method_note=r["method_note"] if r["status"] == "not_applicable" else None)
         elif area_km2 <= 0:
             obs.update(value=None, status="not_applicable", method_note="面積が不明のため算出しない")
         else:
@@ -47,11 +51,12 @@ def derive_density(conn: sqlite3.Connection, indicator_id: str, definition: dict
 
 def derive_change(conn: sqlite3.Connection, indicator_id: str, definition: dict,
                   base_definition: dict, censuses: list[dict],
-                  comparable: dict[str, set[str]]) -> dict[str, int]:
+                  comparable: dict[str, set[str]], entity_prefix: str = "") -> dict[str, int]:
     """前回の国勢調査からの増減率（(今回 − 前回) ÷ 前回 × scale）。
 
     町丁・字等は、両時点とも最新の境界と比べられる（comparable、最新の時点は常に可）地域だけ
-    計算する。秘匿の合算の扱いが両時点で異なる地域も比べない。
+    計算する。秘匿の合算の扱いが両時点で異なる地域も比べない。entity_prefix で今回の時点の地域を絞る
+    （例: "area-" で町丁・字等だけ。#263）。どちらかの時点の値が理由つきの値なし（not_applicable）なら、その理由を引き継ぐ。
     """
     scale = float(definition.get("scale", 1))
     min_den = float(definition.get("min_denominator", 0))
@@ -76,6 +81,8 @@ def derive_change(conn: sqlite3.Connection, indicator_id: str, definition: dict,
         if not prev or not cur:
             continue  # 前回の時点が取り込まれていない
         for entity_id, c in cur.items():
+            if not entity_id.startswith(entity_prefix):
+                continue
             p = prev.get(entity_id)
             if p is None:
                 continue  # 前回の時点に存在しない地域（新設など）
@@ -89,6 +96,9 @@ def derive_change(conn: sqlite3.Connection, indicator_id: str, definition: dict,
                     and comparable_at(census["period"], entity_id)):
                 obs.update(value=None, status="not_applicable",
                            method_note=f"{prev_census['label']}と境界が異なるため算出しない")
+            elif "not_applicable" in (c["status"], p["status"]):
+                reason = c if c["status"] == "not_applicable" else p
+                obs.update(value=None, status="not_applicable", method_note=reason["method_note"])
             elif c["value"] is None or p["value"] is None:
                 statuses = {c["status"], p["status"]}
                 obs.update(value=None, status="suppressed" if "suppressed" in statuses else "missing")
