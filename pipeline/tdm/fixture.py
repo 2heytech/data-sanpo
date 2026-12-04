@@ -2439,6 +2439,8 @@ def census2025_values(base: dict, seed: int = 42) -> dict[str, dict[str, int]]:
 # CELL25_DROPPED は表にない（2020年の境界にだけある）、CELL25_NEW は2020年の境界にない新しいコード
 CELL25_RENAMED, CELL25_DROPPED = 9, 10
 CELL25_NEW = ("050001", "新町", "一丁目")
+# ためし市の丁目のない町（試験町字はずれ）の区域の一部が、2025年に新しい町丁目（試験町字はずれ南一丁目）に分かれた例
+CELL25_CARVED = ("090101", "試験町字はずれ", "南一丁目")
 TOWN25_TABLES = {   # 表番号 → (出典のキーの末尾, 題名, 列名の1行上の分類, 列名, 分類の列)
     "1-2": ("population", "男女別人口及び世帯数－町丁・字等", ["人口"] * 3 + ["世帯数"], ["総数", "男", "女", "-"], None),
     "2": ("foreign", "男女別人口、日本人人口、外国人人口及び世帯数－町丁・字等",
@@ -2492,6 +2494,8 @@ def _write_census2025_small_area(directory: Path, base: dict) -> dict[str, Path]
             areas.append((code, "4" if len(code) == 6 else "3", oaza, aza, pop, hh))
         if city5 == "13199":
             areas.append((*CELL25_NEW[:1], "4", *CELL25_NEW[1:], 120, 60))
+        if city5 == "13299":
+            areas.append((*CELL25_CARVED[:1], "4", *CELL25_CARVED[1:], 150, 70))
         if SPLIT_KEY.startswith(city5):
             # 同じ名前でまとめた町丁目（#183）の、町のコードが違う区域（人口0）
             areas.append((SPLIT_KEY[5:], "4", cells[0][1].split("1丁目")[0], "一丁目", 0, 0))

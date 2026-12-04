@@ -383,12 +383,104 @@ def same_name_keys(conn: sqlite3.Connection, table: Table, keys: dict[str, str],
     return {k: e for k, e in keys.items() if all(m in ok for m in members[e])}
 
 
+# 新しい町丁・字等の名前が、もとの町丁・字等の名前のあとに続ける形（「愛野」→「愛野南一丁目」「谷保」→「谷保四丁目」）
+_CARVED_SUFFIX = re.compile(r"\d|[東西南北](\d|$)|第\d")
+CARVED_DROP = 0.5          # 市区町村全体の増え方から見込む人口のこの割合を下回った町丁・字等
+CARVED_MIN_BEFORE = 20     # 前回の人口がこれより少ない町丁・字等は、人口の減り方では見ない
+CARVED_TOLERANCE = (100, 0.01)   # 割り当てられない新しい町丁・字等の人口の許容（人、市区町村の人口の割合）
+CARVED, CARVED_MUNICIPALITY = "carved", "municipality"
+
+
+def carved_areas(table: Table, keys: dict[str, str], same: dict[str, str], names: dict[str, str],
+                 before: dict[str, float], column: str, merged: dict[str, str] | None = None) -> dict[str, str]:
+    """境界より新しい時点の表（2025年の小地域集計）で、地域コード・名前は境界と同じでも、区域の一部が新しい
+    町丁・字等（境界にない地域コードの行）に分かれたとみられる地域ID → CARVED / CARVED_MUNICIPALITY（#263）。
+
+    新しい町丁・字等の境界はまだないので、もとの町丁・字等を次の順に推定する（2026-12-04 に全国の表と2020年の
+    境界で、新しい町丁・字等に人口がある市区町村 218 で確かめた決まり）:
+      1. 新しい町丁・字等の名前が、もとの名前のあとに丁目・方角などを続けた形（「愛野」→「愛野南一丁目」）
+      2. 前回より人口が大きく減った（市区町村全体の増え方から見込む人口の半分未満）
+      3. 1・2 で見た町丁・字等と、値を入れない町丁・字等（名前が変わった・表にない）の区域に、割り当てられない
+         新しい町丁・字等の人口が収まらないときは、同じ町・字（地域コードの9桁が同じ）の丁目
+      4. それでも収まらない市区町村は、どの町丁・字等から分かれたか分からないので、すべて CARVED_MUNICIPALITY
+    table は市区町村の行を含む表（人口の列 column）。keys は境界の KEY_CODE → 地域ID、same は same_name_keys の結果、
+    names は地域ID → 名前、before は地域ID → 前回（境界の時点）の人口。merged は前回に秘匿処理で値を合算した
+    地域ID → 合算先の地域ID（合算先の前回の人口は秘匿した地域の人口を含むので、今回も足して比べる）。"""
+    rows = {r["KEY_CODE"].strip(): r for r in table.rows}
+    pop = {k: parse_cell(r.get(column, "")).value or 0.0 for k, r in rows.items()}
+    towns = [k for k in rows if len(k) > 5]
+    parents = {k[:9] for k in towns if len(k) == 11}
+    children: dict[str, list[str]] = {}
+    for k in towns:
+        if len(k) == 11:
+            children.setdefault(k[:9], []).append(k)
+    leaves = {k for k in towns if not (len(k) == 9 and k in parents)}
+    # 値を入れる地域が使う行（丁目に分かれた町・字の行は、その丁目の行）
+    hits: dict[str, set[str]] = {}
+    for key, entity_id in same.items():
+        hit = key if key in rows else (key[:9] if len(key) == 11 and key.endswith("00") and key[:9] in rows else None)
+        if hit:
+            hits.setdefault(entity_id, set()).add(hit)
+    covered: set[str] = set()
+    for hs in hits.values():
+        for h in hs:
+            covered |= set(children[h]) if h in parents else {h}
+    after = {e: sum(pop[h] for h in hs if not (h in parents and any(c in hs for c in children[h])))
+             for e, hs in hits.items()}
+    for secret, target in (merged or {}).items():
+        if target in after:
+            after[target] += after.get(secret, 0.0)
+    in_boundary = set(keys) | {k[:9] for k in keys}
+    unused = [k for k in sorted(leaves - covered) if pop[k] > 0]
+    entities = set(keys.values())
+    matched = set(same.values())
+    blocks_of: dict[str, set[str]] = {}
+    for key, entity_id in same.items():
+        blocks_of.setdefault(entity_id, set()).add(key[:9])
+    result: dict[str, str] = {}
+    for city in sorted({k[:5] for k in unused}):
+        new = [k for k in unused if k[:5] == city and k not in in_boundary]
+        if not new or city not in pop:
+            continue   # 新しい町丁・字等がない、または区の再編で市区町村コードが変わった（すべて値なし）
+        mine = {e for e in entities if e[5:10] == city}
+        candidates = mine & matched
+        total = sum(before.get(e, 0) for e in mine)
+        growth = pop[city] / total if total else 1.0
+        renamed = sum(pop[k] for k in unused if k[:5] == city and k in in_boundary)
+        base = {e: town_name_key(names.get(e, "")).removeprefix("大字") for e in candidates}
+        out: set[str] = set()
+        loose: list[str] = []
+        for k in new:
+            name = town_name_key(rows[k].get("S_NAME", "")).removeprefix("大字")
+            src = {e for e, b in base.items() if b and name.startswith(b) and _CARVED_SUFFIX.match(name[len(b):])}
+            out |= src
+            if not src:
+                loose.append(k)
+        out |= {e for e in candidates if before.get(e, 0) >= CARVED_MIN_BEFORE
+                and after.get(e, 0) < CARVED_DROP * growth * before[e]}
+        left = sum(pop[k] for k in loose)
+        tolerance = max(CARVED_TOLERANCE[0], CARVED_TOLERANCE[1] * pop[city])
+
+        def room() -> float:
+            return growth * sum(before.get(e, 0) for e in (mine - matched) | out) - renamed
+
+        if left > room() + tolerance:
+            blocks = {k[:9] for k in loose if len(k) == 11}
+            out |= {e for e in candidates if blocks_of[e] & blocks}
+        if left > room() + tolerance:
+            result.update(dict.fromkeys(candidates, CARVED_MUNICIPALITY))
+        else:
+            result.update(dict.fromkeys(out, CARVED))
+    return result
+
+
 def insert_missing_areas(conn: sqlite3.Connection, keys: dict[str, str], table: Table, source_id: str,
                          indicator_id: str, definition: dict, period: tuple[str, str, str],
-                         note: str, reorganized_note: str) -> int:
+                         note: str, reorganized_note: str, notes: dict[str, str] | None = None) -> int:
     """境界の町丁・字等（keys の地域ID）のうち、この時点の値を入れなかった地域に値なし（not_applicable）と理由を書く
     （地図で「データなし」と見えないように。#263）。表にその市区町村のコードの行が1つもない地域（区の再編で
-    市区町村コードが変わった浜松市など）は reorganized_note にする。"""
+    市区町村コードが変わった浜松市など）は reorganized_note、notes にある地域（区域の一部が分かれたとみた地域）は
+    その注記にする。"""
     done = {r[0] for r in conn.execute(
         """SELECT entity_id FROM observations WHERE indicator_id = ? AND definition_version = ?
              AND period_start = ? AND dimension_key = 'all'""",
@@ -401,7 +493,7 @@ def insert_missing_areas(conn: sqlite3.Connection, keys: dict[str, str], table: 
             definition_version=definition["definition_version"],
             period_start=period[0], period_end=period[1], period_kind=period[2],
             value=None, status="not_applicable", source_id=source_id,
-            method_note=note if entity_id[5:10] in cities else reorganized_note)
+            method_note=(notes or {}).get(entity_id) or (note if entity_id[5:10] in cities else reorganized_note))
         n += 1
     return n
 

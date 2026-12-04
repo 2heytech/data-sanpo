@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
 import time
 import tempfile
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -158,6 +160,35 @@ def _ingest_municipal_census(conn, paths: Paths, sources: dict, catalog: dict,
 # 境界がまだない時点の町丁・字等（2025年）で、2020年の境界と地域コード・名前が合わない地域の注記（#263）
 UPDATE_UNMATCHED_NOTE = "{label}の町丁・字等の境界はまだ公表されておらず、{base}の境界と地域コード・名前が合わないため値なし"
 UPDATE_REORGANIZED_NOTE = "区の再編などで市区町村のコードが変わり、{label}の表に{base}の地域コードの町丁・字等がないため値なし"
+UPDATE_CARVED_NOTES = {
+    estat_small_area.CARVED: "{label}の表に{base}の境界にない町丁・字等ができており、この町丁・字等の区域の一部が"
+                             "そこへ分かれたとみられるため値なし",
+    estat_small_area.CARVED_MUNICIPALITY: "{label}の表に{base}の境界にない町丁・字等ができており、どの町丁・字等から"
+                                          "分かれたか分からないため、この市区町村の町丁・字等はすべて値なし",
+}
+
+
+def _carved_areas(conn, path: Path, cfg: dict, population: dict, keys: dict[str, str], pref: str,
+                  before_period: str) -> dict[str, str]:
+    """estat_small_area.carved_areas に、表（市区町村の行を含む）・地域の名前・前回（境界の時点）の人口を渡す（#263）。"""
+    table = estat_small_area.read_files_table(path, cfg.get("encoding", "cp932"), names=True,
+                                              columns=cfg.get("columns"))
+    same = estat_small_area.same_name_keys(conn, estat_small_area.small_area_rows(table), keys, pref)
+    names = {r[0]: r[1] or "" for r in conn.execute(
+        "SELECT entity_id, name FROM entities WHERE entity_type = 'small_area' AND entity_id LIKE ?",
+        (f"area-{pref}%",))}
+    before: dict[str, float] = {}
+    merged: dict[str, str] = {}   # 前回に秘匿処理で値を合算した地域 → 合算先
+    for entity_id, value, note in conn.execute(
+            """SELECT entity_id, value, coverage_note FROM observations WHERE indicator_id = 'population_total'
+                 AND definition_version = ? AND period_start = ? AND dimension_key = 'all' AND entity_id LIKE ?""",
+            (population["definition_version"], before_period, f"area-{pref}%")):
+        if value is not None:
+            before[entity_id] = value
+        elif note and (m := re.search(r"地域コード (\d{11})", note)) and m[1] in keys:
+            merged[entity_id] = keys[m[1]]
+    return estat_small_area.carved_areas(table, keys, same, names, before, table.column(population["column"]),
+                                         merged)
 
 
 def _ingest_small_area_update(conn, paths: Paths, sources: dict, catalog: dict, overrides: dict | None,
@@ -177,6 +208,19 @@ def _ingest_small_area_update(conn, paths: Paths, sources: dict, catalog: dict, 
     version, base_label = last_census["boundary_version"], last_census["label"]
     keys_by_pref: dict[str, dict[str, str]] = {}
     periods: dict[str, dict] = {}
+    # 区域の一部が新しい町丁・字等に分かれたとみる地域は、人口の表で都道府県ごとに1回決めて、どの表にも当てる
+    carved: dict[tuple[str, str], dict[str, str]] = {}
+    for key, cfg in cfgs.items():
+        if cfg["table"] != catalog["population_total"]["table"]:
+            continue
+        label = cfg.get("label", cfg["period"][:4] + "年")
+        for pref, fs in sorted(_prefecture_files(paths, key, cfg, prefs).items()):
+            keys_by_pref.setdefault(pref, estat_boundary.area_keys(conn, version, pref))
+            found = _carved_areas(conn, fs[0], cfg, catalog["population_total"], keys_by_pref[pref], pref,
+                                  last_census["period"])
+            carved[(cfg["period"], pref)] = {e: UPDATE_CARVED_NOTES[kind].format(label=label, base=base_label)
+                                             for e, kind in found.items()}
+            _add_counts(result, f"{key} 区域が分かれたとみた地域", Counter(found.values()))
     for key, cfg in cfgs.items():
         files = _prefecture_files(paths, key, cfg, prefs)
         if not files:
@@ -198,7 +242,9 @@ def _ingest_small_area_update(conn, paths: Paths, sources: dict, catalog: dict, 
             table = estat_small_area.small_area_rows(estat_small_area.read_files_table(
                 fs[0], cfg.get("encoding", "cp932"), names=True, columns=cfg.get("columns"),
                 dimension=cfg.get("dimension")))
-            same = estat_small_area.same_name_keys(conn, table, keys, pref)
+            split = carved.get((cfg["period"], pref), {})
+            same = {k: e for k, e in estat_small_area.same_name_keys(conn, table, keys, pref).items()
+                    if e not in split}
             _add_counts(result, f"{key} 境界と合う地域", {"keys": len(same), "boundary_keys": len(keys)})
             for indicator_id, d in targets.items():
                 missing = _missing_columns(d, table)
@@ -208,7 +254,7 @@ def _ingest_small_area_update(conn, paths: Paths, sources: dict, catalog: dict, 
                       else estat_small_area.ingest_counts)
                 r = fn(conn, table, src, indicator_id, d, period, same)
                 r["not_applicable"] = estat_small_area.insert_missing_areas(
-                    conn, keys, table, src, indicator_id, d, period, *notes)
+                    conn, keys, table, src, indicator_id, d, period, *notes, notes=split)
                 _add_counts(result, f"{key} {indicator_id}", r)
     small_areas = {r[0] for r in conn.execute(
         "SELECT entity_id FROM boundaries WHERE boundary_version = ? AND entity_id LIKE 'area-%'", (version,))}

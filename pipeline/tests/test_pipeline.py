@@ -1685,6 +1685,52 @@ def test_census2025_small_area(built):
     before = rows("population_total", "2020-10-01")["area-" + first]["value"]
     assert change["denominator"] == before and change["numerator"] == p25["area-" + first]["value"] - before
     assert rows("population_change_rate")["area-" + renamed]["status"] == "not_applicable"
+    # 区域の一部が新しい町丁目（試験町字はずれ南一丁目）に分かれたとみた町（試験町字はずれ）は値なし。ほかの町丁目は値あり
+    split = "area-" + next(k for k, name, _ in fixture._cells("13299", "試験町", 139.64, 35.66) if name.endswith("字はずれ"))
+    for indicator in ("population_total", "population_change_rate", "households_with_children_share"):
+        row = rows(indicator)[split]
+        assert row["value"] is None and row["status"] == "not_applicable"
+        assert "区域の一部がそこへ分かれたとみられるため" in row["note"]
+    others = [r for e, r in p25.items() if e.startswith("area-13299") and e != split]
+    assert others and all(r["value"] is not None for r in others)
+    # 2020年の境界にない新町一丁目（120人）は、値を入れない町丁目（名前が変わった・表にない）に収まるとみて、
+    # サンプル区のほかの町丁目は値を残す
+    assert p25["area-" + first]["value"] is not None
+
+
+def test_carved_areas():
+    """2025年の表に2020年の境界にない町丁・字等があるとき、区域の一部が分かれたとみる町丁・字等（#263）。"""
+    from tdm.ingest.estat_small_area import CARVED, CARVED_MUNICIPALITY, Table, carved_areas
+
+    names = {"01999000100": "上野", "01999000200": "中野", "01999000301": "下野一丁目"}
+
+    def run(rows, before, same=None):
+        table = Table(["KEY_CODE", "S_NAME", "総数"], [dict(KEY_CODE=k, S_NAME=n, 総数=str(p)) for k, n, p in rows])
+        keys = {k: f"area-{k}" for k in before}
+        same = {k: f"area-{k}" for k in (same or before)}
+        return carved_areas(table, keys, same, {f"area-{k}": n for k, n in names.items()},
+                            {f"area-{k}": float(p) for k, p in before.items()}, "総数")
+
+    city = [("01999", "", 3200)]
+    towns = [("019990001", "上野", 1000), ("019990002", "中野", 1000), ("01999000301", "下野一丁目", 1000)]
+    base = {"01999000100": 1000, "01999000200": 1000, "01999000301": 1000}
+    # 新しい町丁・字等がなければ何もしない
+    assert run(city[:1] + towns, base) == {}
+    # 1. 名前: 「上野」→「上野南一丁目」
+    got = run(city + towns + [("01999000401", "上野南一丁目", 200)], base)
+    assert got == {"area-01999000100": CARVED}
+    # 2. 人口が大きく減った町（中野 1000 → 300。市区町村全体はほぼ同じ）
+    moved = [towns[0], ("019990002", "中野", 300), towns[2], ("019990005", "みどり台", 700)]
+    assert run(city + moved, base) == {"area-01999000200": CARVED}
+    # 3. 割り当てられない人口が多いときは、同じ町の丁目（下野一丁目 → 下野三丁目ができた）
+    got = run(city + towns + [("01999000303", "下野三丁目", 600)], base)
+    assert got == {"area-01999000301": CARVED}
+    # 4. それでも収まらなければ、その市区町村の町丁・字等をすべて値なし
+    got = run(city + towns + [("019990009", "さくら台", 600)], base)
+    assert got == dict.fromkeys(["area-01999000100", "area-01999000200", "area-01999000301"], CARVED_MUNICIPALITY)
+    # 名前が変わった町丁・字等（値を入れない区域）に新しい町丁・字等の人口が収まるなら、ほかの町丁・字等は値を残す
+    renamed = [towns[0], ("019990002", "中野新町", 400), towns[2], ("019990009", "さくら台", 600)]
+    assert run(city + renamed, base, same=["01999000100", "01999000301"]) == {}
 
 
 def test_town_name_key():
