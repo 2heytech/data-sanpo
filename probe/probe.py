@@ -149,10 +149,11 @@ def dump(label, url, start_pat=r"表番号", n=1800):
     print("DMP", label, len(t), "|", t[i:i + n])
 
 
+
 L = E + "layout=datalist&"
-dump("census25_small_13", L + "toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926&tclass2=000001250569&tclass3=000001250582")
-dump("census25_small_13_tc4", L + "toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926&tclass2=000001250569&tclass3=000001250582&tclass4val=0")
-dump("agri_245697", L + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602&tclass2=000001245696&tclass3=000001245697&tclass4val=0")
-dump("agri_247616", L + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602&tclass2=000001245696&tclass3=000001247616&tclass4val=0", n=900)
-for c in ["000001236303", "000001236305", "000001236306", "000001236307"]:
-    dump("ishi_" + c, L + "toukei=00450026&tstat=000001135683&cycle=7&tclass1=000001236302&tclass2=" + c + "&tclass3val=0", n=1200)
+titles("agri_245697_muni", L + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602&tclass2=000001245696&tclass3=000001245697&tclass4val=0", r"(市区町村|市町村|農業集落)", limit=10, width=80)
+anchors("agri_245696", E + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602&tclass2=000001245696", r"tclass3=", r"\S", limit=20)
+anchors("agri_234602", E + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602", r"tclass2=", r"\S", limit=20)
+titles("agri_234602_t", E + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602", r"(第\d巻|都道府県別統計書|報告書|確定値)[^ ]{0,40}", limit=20, width=60)
+dump("ishi_000001236308", L + "toukei=00450026&tstat=000001135683&cycle=7&tclass1=000001236302&tclass2=000001236308&tclass3val=0", n=1200)
+titles("ishi_t", E + "toukei=00450026&tstat=000001135683&cycle=7&tclass1=000001236302", r"(医師|歯科医師|薬剤師|閲覧|二次医療圏|市区町村)[^ ]{0,40}", limit=20, width=40)
