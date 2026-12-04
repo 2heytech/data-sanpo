@@ -3,19 +3,39 @@ import Base from "../layouts/Base.astro";
 import FeedbackLink from "../components/FeedbackLink.astro";
 import { FEEDBACK_PREFILL_URL } from "../lib/feedback";
 import Terms from "../components/Terms.astro";
+import { loadIndicators, loadSources } from "../lib/data";
+import { publishedArticles } from "../lib/articles";
+
+// 冒頭の「データさんぽとは」と「運営者」（設計変更記録 #262）。数はトップページと同じく公開中のデータから数える
+const indicatorCount = loadIndicators().length;
+const sourceCount = loadSources().length;
+const articleCount = publishedArticles().length;
 ---
-<Base menu="サイトについて" description="データさんぽはどんなサイト？ データの扱い方と更新の方針、ご要望の送り先、利用規約とプライバシーの扱いをまとめています。">
+<Base menu="サイトについて" description="データさんぽはどんなサイト？ できること、データの扱い方と更新の方針、運営者とご要望の送り先、利用規約とプライバシーの扱いをまとめています。">
   <header class="page-head">
     <h1>このサイトについて</h1>
   </header>
   <section class="sheet">
   <nav class="toc" aria-label="このページの内容">
+    <a href="#what">データさんぽとは</a>
     <a href="#handling">データの扱い方</a>
     <a href="#update">更新</a>
+    <a href="#operator">運営者</a>
     <a href="#contact">ご要望</a>
     <a href="#terms">利用規約</a>
     <a href="#privacy">プライバシー</a>
   </nav>
+  <h2 id="what">データさんぽとは</h2>
+  <p>
+    データさんぽは、国・自治体などが公開している統計を集め、都道府県・市区町村・町丁目ごとの色分けした地図とランキングで見比べられるサイトです。
+    いまは、<a href="/sources/">出典</a>のページに載せた{sourceCount}の公開データ（統計表など）から、{indicatorCount}の指標を作っています。
+  </p>
+  <ul>
+    <li><a href="/map/">地図</a>: 指標を選ぶと、全国の地域を共通の色の区切りで塗り分けます。気になる地域を押すと、その値と順位が出ます。</li>
+    <li><a href="/#indicators">指標のページ</a>: 全国の順位の表に、表から分かること（上位の地域、真ん中のまちとの差、前の時点からの変化など）を添えています。</li>
+    <li><a href="/areas/">市区町村のページ</a>: 全国で順位の高い特徴、人口の移り変わり、となりのまちとの比べ、まちのあらましと、データから考えられることをまとめています。</li>
+    <li><a href="/articles/">分析記事</a>: データから見つけたことを、地図と表で解説しています（{articleCount}本）。</li>
+  </ul>
   <h2 id="handling">データの扱い方</h2>
   <ul>
     <li>元データより細かい範囲に統計を割り振りません。町丁目の値は町丁目単位で公表された値です。</li>
@@ -28,6 +48,8 @@ import Terms from "../components/Terms.astro";
   </ul>
   <h2 id="update">更新</h2>
   <p>統計は公表時点に応じて手作業で取り込み、確認してから公開します。各ページに基準時点を表示しています。</p>
+  <h2 id="operator">運営者</h2>
+  <p>データさんぽは、<a href="https://heyteku.com/" target="_blank" rel="noopener">へいてく</a>が運営しています。ご要望やデータの誤りのお知らせは、下の Google フォームで受け付けています。</p>
   <h2 id="contact">ご要望</h2>
   <p>
     追加してほしいデータ・機能のご要望や、データの誤りのお知らせは、Google フォームからお寄せください。
