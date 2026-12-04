@@ -220,7 +220,10 @@ def _ingest_small_area_update(conn, paths: Paths, sources: dict, catalog: dict, 
                                   last_census["period"])
             carved[(cfg["period"], pref)] = {e: UPDATE_CARVED_NOTES[kind].format(label=label, base=base_label)
                                              for e, kind in found.items()}
-            _add_counts(result, f"{key} 区域が分かれたとみた地域", Counter(found.values()))
+            _add_counts(result, f"{key} 区域が分かれたとみた地域", {
+                **Counter(found.values()),
+                "municipality_codes": sorted({e[5:10] for e, kind in found.items()
+                                              if kind == estat_small_area.CARVED_MUNICIPALITY})})
     for key, cfg in cfgs.items():
         files = _prefecture_files(paths, key, cfg, prefs)
         if not files:
