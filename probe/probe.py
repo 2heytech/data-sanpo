@@ -138,12 +138,21 @@ def titles(label, url, pat, limit=40, width=110):
         print("   ", x)
 
 
-titles("census25_small_13", E + "layout=datalist&toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926&tclass2=000001250569&tclass3=000001250582&tclass4val=0", r"(表\s?\d+|第\d+表)", limit=20)
-anchors("census25_t2", E + "toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926", r"tclass2=", r"\S", limit=12)
-exists("census25_bnd_13a", "https://www.e-stat.go.jp/gis/statmap-search/data?dlserveyId=A002005212025&code=13&coordSys=1&format=shape&downloadType=5&datum=2011")
-exists("census25_bnd_13b", "https://www.e-stat.go.jp/gis/statmap-search/data?dlserveyId=A002005212025&code=13101&coordSys=1&format=shape&downloadType=5&datum=2011")
-anchors("agri_t1", E + "toukei=00500209&tstat=000001032920", r"tclass1=", r"\S", limit=12)
-anchors("ishi_t1", E + "toukei=00450026&tstat=000001135683", r"tclass[12]=", r"\S", limit=12)
-titles("ishi_2024_muni", E + "layout=dataset&toukei=00450026&tstat=000001135683&query=%E5%B8%82%E5%8C%BA%E7%94%BA%E6%9D%91", r"市区町村", limit=12, width=80)
-anchors("kaigo_246736", E + "tstat=000001031648&toukei=00450351&cycle=8&tclass1=000001246736&layout=datalist&tclass2val=0", r"tclass2=", r"\S", limit=12)
-titles("kaigo_246736_t", E + "tstat=000001031648&toukei=00450351&cycle=8&tclass1=000001246736&layout=datalist&tclass2val=0", r"(令和\d+年度|保険者別)", limit=10, width=80)
+
+def dump(label, url, start_pat=r"表番号", n=1800):
+    st, ct, b = fetch(url)
+    if st != 200:
+        print("DMP", label, "STATUS", st); return
+    t = text_of(b).replace("&nbsp;", " ")
+    m = re.search(start_pat, t)
+    i = m.start() if m else 0
+    print("DMP", label, len(t), "|", t[i:i + n])
+
+
+L = E + "layout=datalist&"
+dump("census25_small_13", L + "toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926&tclass2=000001250569&tclass3=000001250582")
+dump("census25_small_13_tc4", L + "toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926&tclass2=000001250569&tclass3=000001250582&tclass4val=0")
+dump("agri_245697", L + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602&tclass2=000001245696&tclass3=000001245697&tclass4val=0")
+dump("agri_247616", L + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602&tclass2=000001245696&tclass3=000001247616&tclass4val=0", n=900)
+for c in ["000001236303", "000001236305", "000001236306", "000001236307"]:
+    dump("ishi_" + c, L + "toukei=00450026&tstat=000001135683&cycle=7&tclass1=000001236302&tclass2=" + c + "&tclass3val=0", n=1200)
