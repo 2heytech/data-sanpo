@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: sudo apt-get install -y poppler-utils >/dev/null 2>&1 || true
+      - run: pip install -q openpyxl
       - run: python3 probe/probe.py
       - uses: actions/upload-artifact@v4
         with:

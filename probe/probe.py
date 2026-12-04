@@ -150,10 +150,97 @@ def dump(label, url, start_pat=r"表番号", n=1800):
 
 
 
+
+import csv, io
 L = E + "layout=datalist&"
-titles("agri_245697_muni", L + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602&tclass2=000001245696&tclass3=000001245697&tclass4val=0", r"(市区町村|市町村|農業集落)", limit=10, width=80)
-anchors("agri_245696", E + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602&tclass2=000001245696", r"tclass3=", r"\S", limit=20)
-anchors("agri_234602", E + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602", r"tclass2=", r"\S", limit=20)
-titles("agri_234602_t", E + "toukei=00500209&tstat=000001032920&cycle=7&tclass1=000001234602", r"(第\d巻|都道府県別統計書|報告書|確定値)[^ ]{0,40}", limit=20, width=60)
-dump("ishi_000001236308", L + "toukei=00450026&tstat=000001135683&cycle=7&tclass1=000001236302&tclass2=000001236308&tclass3val=0", n=1200)
-titles("ishi_t", E + "toukei=00450026&tstat=000001135683&cycle=7&tclass1=000001236302", r"(医師|歯科医師|薬剤師|閲覧|二次医療圏|市区町村)[^ ]{0,40}", limit=20, width=40)
+
+
+def statinf(label, url, limit=40):
+    """一覧のページの statInfId と、その前の表題。"""
+    st, ct, b = fetch(url)
+    if st != 200:
+        print("SID", label, "STATUS", st); return []
+    s = b.decode("utf-8", "replace")
+    out, prev = [], 0
+    for m in re.finditer(r"statInfId=(\d+)&(?:amp;)?fileKind=(\d)", s):
+        t = unicodedata.normalize("NFKC", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s[prev:m.start()]))).replace("&nbsp;", " ")
+        prev = m.end()
+        tm = re.findall(r"表番号\s*(\S+)\s+(.+?)\s+(?:調査年月|$)", t)
+        out.append((m.group(1), m.group(2), tm[-1] if tm else t.strip()[-80:]))
+    for x in out[:limit]:
+        print("SID", label, x)
+    return out
+
+
+def show_csv(label, url, enc="cp932", n=9):
+    st, ct, b = fetch(url)
+    if st != 200:
+        print("CSV", label, "STATUS", st); return None
+    try:
+        text = b.decode(enc)
+    except UnicodeDecodeError:
+        text = b.decode("utf-8-sig", "replace"); enc = "utf-8?"
+    rows = list(csv.reader(io.StringIO(text)))
+    print("CSV", label, "bytes", len(b), "enc", enc, "rows", len(rows))
+    for r in rows[:n]:
+        print("   ", r[:40])
+    hdr = next((i for i, r in enumerate(rows) if "市区町村コード" in [c.strip() for c in r]), None)
+    if hdr is not None:
+        h = [c.strip() for c in rows[hdr]]
+        print("CSVH", label, "header_at", hdr, h)
+        body = rows[hdr + 1:]
+        for k in ("秘匿処理", "男女"):
+            if k in h:
+                vals = {}
+                for r in body:
+                    if len(r) > h.index(k):
+                        vals[r[h.index(k)].strip()] = vals.get(r[h.index(k)].strip(), 0) + 1
+                print("CSVV", label, k, dict(list(vals.items())[:10]))
+        for r in body[:4] + body[200:203]:
+            print("   ", r[:30])
+    return rows
+
+
+ids = statinf("c25_13", L + "toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926&tclass2=000001250569&tclass3=000001250582")
+want = {"1-2", "2", "3", "5-2", "6-1", "7-1", "8-1"}
+for sid, kind, title in ids:
+    if kind == "1" and isinstance(title, tuple) and title[0] in want:
+        show_csv("c25_13_" + title[0], f"https://www.e-stat.go.jp/stat-search/file-download?statInfId={sid}&fileKind=1")
+ids01 = statinf("c25_01", L + "toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926&tclass2=000001250569&tclass3=000001250570", limit=3)
+
+# 2020年の第2表（形の比較）
+show_csv("c20_13_h02", "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000032210374&fileKind=1", n=6)
+
+# 介護保険事業状況報告 令和6年度 保険者別
+kids = statinf("kaigo", L + "tstat=000001031648&toukei=00450351&cycle=8&tclass1=000001246736&tclass2val=0", limit=60)
+
+import openpyxl, subprocess, sys
+
+
+def show_xlsx(label, url, sheets=None, n=14, cols=30):
+    st, ct, b = fetch(url)
+    if st != 200:
+        print("XL", label, "STATUS", st); return
+    open("/tmp/x.xlsx", "wb").write(b)
+    try:
+        wb = openpyxl.load_workbook("/tmp/x.xlsx", read_only=True, data_only=True)
+    except Exception as e:
+        print("XL", label, "open failed", e, b[:8]); return
+    print("XL", label, "bytes", len(b), "sheets", wb.sheetnames[:20])
+    for name in (sheets or wb.sheetnames[:2]):
+        if name not in wb.sheetnames:
+            continue
+        ws = wb[name]
+        rows = list(ws.iter_rows(values_only=True))
+        print("XLS", label, name, "rows", len(rows), "cols", max((len(r) for r in rows), default=0))
+        for r in rows[:n]:
+            print("   ", [c for c in r[:cols]])
+        for r in rows[n:n + 3] + rows[-3:]:
+            print("   ", [c for c in r[:cols]])
+
+
+for sid, kind, title in kids:
+    if isinstance(title, tuple) and title[0] in ("01h", "02h", "04-1-1h", "4-1-1h") or (isinstance(title, tuple) and "認定者数 男女計 - 総数" in title[1]):
+        show_xlsx("kaigo_" + title[0], f"https://www.e-stat.go.jp/stat-search/file-download?statInfId={sid}&fileKind={kind}", n=12, cols=16)
+
+show_xlsx("waste_01", "https://www.env.go.jp/recycle/waste_tech/ippan/r6/data/shori/total/01.xlsx", n=10, cols=40)
