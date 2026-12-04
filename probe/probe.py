@@ -123,36 +123,27 @@ def anchors(label, url, href_pat, text_pat=None, limit=60):
     print("ANC", label, "count", n)
 
 
+
 E = "https://www.e-stat.go.jp/stat-search/files?page=1&"
-anchors("school", E + "toukei=00400001&tstat=000001011528", r"tclass1=", r"\S")
-anchors("care", E + "toukei=00450042&tstat=000001029805", r"tclass[12]=", r"\S")
-anchors("census25_t1", E + "toukei=00200521&tstat=000001230925", r"tclass[12]=", r"\S")
-anchors("census25_249508", E + "toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926&tclass2=000001249508", r"tclass3=", r"\S", limit=8)
-anchors("ishi", E + "toukei=00450026", r"tstat=", r"\S", limit=20)
-anchors("kaigo_jigyo", E + "tstat=000001031648", r"(tclass1=|year=)", r"\S", limit=20)
-anchors("agri_census", E + "toukei=00500209", r"tstat=", r"\S", limit=20)
-for code in ["00400001", "00450041", "00450042", "00500209", "00250012", "00600280", "00200521", "00450026"]:
-    anchors("cal_" + code, "https://www.e-stat.go.jp/release-calendar/statistics/" + code, r"release-calendar/detail", r"\S", limit=8)
-check("estat_update_info", "https://www.e-stat.go.jp/help/data-definition-information/update-information", [r"(令和7年|2025年)国勢調査[^ ]{0,80}", r"小地域[^ ]{0,80}"], limit=10)
-check("census_kekka_full", "https://www.stat.go.jp/data/kokusei/2025/kekka.html", [r"小地域集計.{0,900}"], width=0, limit=2)
-check("waste_press", "https://www.env.go.jp/press/press_03502.html", [r"令和\d+年\d+月\d+日", r"一般廃棄物[^ ]{0,80}"], limit=4)
-anchors("waste_r6_city", "https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html", r"\.xlsx?", r"市町村|全体", limit=12)
-check("waste_r6_date", "https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html", [r"(令和\d+年\d+月\d+日|20\d\d年\d+月\d+日|更新)[^ ]{0,40}"], limit=5)
-head_req("s12_26", "https://nlftp.mlit.go.jp/ksj/gml/data/S12/S12-26/S12-26_GML.zip")
-head_req("s12_25", "https://nlftp.mlit.go.jp/ksj/gml/data/S12/S12-25/S12-25_GML.zip")
-check("s12_2025_page", "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2025.html", [r"\S{0,20}年度\S{0,20}"], limit=3)
-check("s12_2024_page", "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2024.html", [r"S12-2\d[^ ]{0,30}", r"(20\d\d|令和\d+)年(度)?[^ ]{0,30}"], limit=6)
-head_req("p29_25_13", "https://nlftp.mlit.go.jp/ksj/gml/data/P29/P29-25/P29-25_13_GML.zip")
-check("ksj_index_new", "https://nlftp.mlit.go.jp/ksj/index.html", [r"(新着|更新|公開)[^ ]{0,80}"], limit=12)
-head_req("isj_oaza_20a", "https://nlftp.mlit.go.jp/isj/dls/data/20.0a/13000-20.0a.zip")
-head_req("isj_block_25a", "https://nlftp.mlit.go.jp/isj/dls/data/25.0a/13000-25.0a.zip")
-head_req("isj_oaza_19b", "https://nlftp.mlit.go.jp/isj/dls/data/19.0b/13000-19.0b.zip")
-CK = "https://catalog.data.metro.tokyo.lg.jp/api/3/action/package_search?rows=6&sort=metadata_modified%20desc&q="
-for q in ["社会福祉施設等一覧", "東京都公立学校一覧", "卒業者の進路状況"]:
-    st, ct, b = fetch(CK + urllib.parse.quote(q))
-    try:
-        res = json.loads(b)["result"]["results"]
-        for r in res:
-            print("CKAN", q, r["name"], r["title"][:70], r.get("metadata_modified", "")[:10])
-    except Exception as e:
-        print("CKAN", q, "ERR", st, str(e)[:80])
+
+
+def titles(label, url, pat, limit=40, width=110):
+    st, ct, b = fetch(url)
+    if st != 200:
+        print("TTL", label, "STATUS", st); return
+    t = text_of(b)
+    ms = [t[max(0, m.start() - 10):m.end() + width] for m in re.finditer(pat, t)][:limit]
+    print("TTL", label, "count", len(ms))
+    for x in ms:
+        print("   ", x)
+
+
+titles("census25_small_13", E + "layout=datalist&toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926&tclass2=000001250569&tclass3=000001250582&tclass4val=0", r"(表\s?\d+|第\d+表)", limit=20)
+anchors("census25_t2", E + "toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926", r"tclass2=", r"\S", limit=12)
+exists("census25_bnd_13a", "https://www.e-stat.go.jp/gis/statmap-search/data?dlserveyId=A002005212025&code=13&coordSys=1&format=shape&downloadType=5&datum=2011")
+exists("census25_bnd_13b", "https://www.e-stat.go.jp/gis/statmap-search/data?dlserveyId=A002005212025&code=13101&coordSys=1&format=shape&downloadType=5&datum=2011")
+anchors("agri_t1", E + "toukei=00500209&tstat=000001032920", r"tclass1=", r"\S", limit=12)
+anchors("ishi_t1", E + "toukei=00450026&tstat=000001135683", r"tclass[12]=", r"\S", limit=12)
+titles("ishi_2024_muni", E + "layout=dataset&toukei=00450026&tstat=000001135683&query=%E5%B8%82%E5%8C%BA%E7%94%BA%E6%9D%91", r"市区町村", limit=12, width=80)
+anchors("kaigo_246736", E + "tstat=000001031648&toukei=00450351&cycle=8&tclass1=000001246736&layout=datalist&tclass2val=0", r"tclass2=", r"\S", limit=12)
+titles("kaigo_246736_t", E + "tstat=000001031648&toukei=00450351&cycle=8&tclass1=000001246736&layout=datalist&tclass2val=0", r"(令和\d+年度|保険者別)", limit=10, width=80)
