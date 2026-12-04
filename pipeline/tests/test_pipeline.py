@@ -465,6 +465,32 @@ def test_fetch_falls_back_to_previous_download(tmp_path):
     assert fetch_source("m", multi, tmp_path / "m", downloader=refuse) == first
 
 
+def test_download_retries_incomplete_read(monkeypatch):
+    """転送が途中で切れたら（IncompleteRead）やり直し、続けば OSError にする（前回の取得分を使えるように）。"""
+    import http.client
+    from tdm import fetch
+
+    class Res:
+        def __init__(self, cut):
+            self.cut = cut
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            if self.cut:
+                raise http.client.IncompleteRead(b"x" * 10, 90)
+            return b"ok"
+
+    calls = []
+    monkeypatch.setattr(fetch.time, "sleep", lambda s: None)
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", lambda *a, **k: calls.append(1) or Res(len(calls) == 1))
+    assert fetch.download("https://example.invalid/a.csv") == b"ok" and len(calls) == 2
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", lambda *a, **k: Res(True))
+    with pytest.raises(OSError):
+        fetch.download("https://example.invalid/a.csv")
+
+
 def test_past_census_is_overlaid_on_latest_boundaries(built):
     catalog = load(built, "indicators.json")
     pop = next(i for i in catalog["indicators"] if i["id"] == "population_total")
