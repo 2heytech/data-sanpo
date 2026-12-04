@@ -203,27 +203,14 @@ def show_csv(label, url, enc="cp932", n=9):
 
 
 
-import openpyxl, warnings
-warnings.filterwarnings("ignore")
-st, ct, b = fetch("https://www.env.go.jp/recycle/waste_tech/ippan/r6/data/shori/total/01.xlsx")
-open("/tmp/w.xlsx", "wb").write(b)
-wb = openpyxl.load_workbook("/tmp/w.xlsx", read_only=True, data_only=True)
-rows = list(wb["ごみ処理概要"].iter_rows(values_only=True))
-body = [r for r in rows[6:] if r[1]]
-by = {str(r[1]): r for r in body}
-wards = [by[f"131{i:02d}"] for i in range(1, 24)]
-for j in (3, 6, 7, 8, 9, 10, 15, 16, 17, 18, 26, 27, 36, 39, 42):
-    s = sum((r[j] or 0) for r in wards)
-    print("W23", j, rows[1][j] if rows[1][j] else rows[2][j], "23区行", by["13100"][j], "区の合計", s)
-for r in body:
-    if not r[3] or not isinstance(r[3], (int, float)) or r[3] <= 0 or not isinstance(r[10], (int, float)):
-        print("WZERO", r[:12])
-# 都道府県ごとの合計（全国の行と比べる）
-tot = {j: sum((r[j] or 0) for r in body if str(r[1]) not in ("13100", "48000")) for j in (3, 10, 26, 27, 36, 9)}
-print("WTOT", tot, "全国", {j: by["48000"][j] for j in tot})
-print("WTYPES", {type(r[3]).__name__ for r in body}, {type(r[10]).__name__ for r in body})
-check("envpolicy", "https://www.env.go.jp/sitepolicy.html", [r"利用規約", r"政府標準", r"CC BY|クリエイティブ"], width=150, limit=4)
-check("envtop", "https://www.env.go.jp/", [r"サイトポリシー|利用規約|ご利用にあたって"], width=80, limit=4)
-links("envtop", "https://www.env.go.jp/", r"(?:policy|rule|terms|riyou|kiyaku)", limit=10)
-check("r6idx", "https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html", [r"令和6年度", r"公表|更新", r"市区町村"], width=100, limit=5)
-links("r6idx", "https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html", r"\.(?:xlsx|zip|pdf|html)", limit=30)
+
+anchors("envtop", "https://www.env.go.jp/", r"", text_pat="利用規約|著作権", limit=5)
+st, ct, b = fetch("https://www.env.go.jp/")
+s = b.decode("utf-8", "replace")
+m = re.search(r'<a\s[^>]*href="([^"]+)"[^>]*>\s*利用規約', s)
+if m:
+    u = urllib.parse.urljoin("https://www.env.go.jp/", m.group(1))
+    print("TERMS URL", u)
+    check("terms", u, [r"政府標準利用規約", r"クリエイティブ・コモンズ|CC BY", r"出典", r"商用"], width=200, limit=4)
+check("ippan", "https://www.env.go.jp/recycle/waste_tech/ippan/index.html", [r"令和6年度", r"公表", r"利用"], width=120, limit=4)
+check("stats", "https://www.env.go.jp/recycle/waste_tech/ippan/stats.html", [r"令和6年度", r"更新|公表"], width=120, limit=6)
