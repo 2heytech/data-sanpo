@@ -1,209 +1,170 @@
-import re, json, time, unicodedata, urllib.request, urllib.parse
+import re, io, csv, json, time, zipfile, unicodedata, urllib.request, concurrent.futures as cf
+import shapefile
+
 UA = {"User-Agent": "Mozilla/5.0"}
-
-
-def fetch(url, tries=3):
-    err = None
-    for i in range(tries):
-        try:
-            r = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=90)
-            return r.status, r.headers.get("Content-Type", ""), r.read()
-        except urllib.error.HTTPError as e:
-            return e.code, "", b""
-        except Exception as e:
-            err = e
-            time.sleep(3 * (i + 1))
-    return 0, str(err), b""
-
-
-def text_of(b):
-    for enc in ("utf-8", "cp932", "euc-jp"):
-        try:
-            s = b.decode(enc); break
-        except UnicodeDecodeError:
-            continue
-    else:
-        s = b.decode("utf-8", "replace")
-    s = re.sub(r"<script.*?</script>|<style.*?</style>", " ", s, flags=re.S)
-    return unicodedata.normalize("NFKC", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s)))
-
-
-def check(label, url, pats, width=80, limit=8):
-    st, ct, b = fetch(url)
-    if st != 200:
-        print("CHK", label, "STATUS", st, ct[:80]); return
-    t = text_of(b)
-    for p in pats:
-        ms = [t[max(0, m.start() - width):m.end() + width] for m in re.finditer(p, t)][:limit]
-        print("CHK", label, repr(p), len(ms))
-        for s in ms:
-            print("   ", s)
-
-
-def exists(label, url):
-    st, ct, b = fetch(url)
-    print("EXISTS", label, st, ct[:60], len(b))
-
-
-
-import ssl, subprocess
-LEG = ssl.create_default_context(); LEG.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
-
-
-def fetch_leg(url):
-    try:
-        r = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=90, context=LEG)
-        return r.status, r.headers.get("Content-Type", ""), r.read()
-    except urllib.error.HTTPError as e:
-        return e.code, "", b""
-    except Exception as e:
-        return 0, str(e), b""
-
-
-def links(label, url, href_pat, after=120, limit=40, leg=False):
-    st, ct, b = (fetch_leg if leg else fetch)(url)
-    if st != 200:
-        print("LNK", label, "STATUS", st, ct[:80]); return
-    s = b.decode("utf-8", "replace")
-    n = 0
-    seen = set()
-    for m in re.finditer(r'href="([^"]*' + href_pat + r'[^"]*)"', s):
-        h = m.group(1)
-        if h in seen: continue
-        seen.add(h)
-        t = unicodedata.normalize("NFKC", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s[m.end():m.end() + after * 4])))[:after]
-        print("LNK", label, h[:160], "|", t.strip())
-        n += 1
-        if n >= limit: break
-    print("LNK", label, "total", len(seen))
-
-
-def pdf_text(label, url, pats, width=100, limit=12, leg=False):
-    st, ct, b = (fetch_leg if leg else fetch)(url)
-    if st != 200:
-        print("PDF", label, "STATUS", st); return
-    open("/tmp/x.pdf", "wb").write(b)
-    try:
-        t = subprocess.run(["pdftotext", "-layout", "/tmp/x.pdf", "-"], capture_output=True, text=True, timeout=120).stdout
-    except Exception as e:
-        print("PDF", label, "pdftotext failed", e); return
-    t = unicodedata.normalize("NFKC", re.sub(r"\s+", " ", t))
-    print("PDF", label, "chars", len(t))
-    for p in pats:
-        ms = [t[max(0, m.start() - width):m.end() + width] for m in re.finditer(p, t)][:limit]
-        print("PDF", label, repr(p), len(ms))
-        for x in ms:
-            print("   ", x)
-
-
-
-def head_req(label, url):
-    try:
-        r = urllib.request.urlopen(urllib.request.Request(url, headers=UA, method="HEAD"), timeout=60)
-        print("HEAD", label, r.status, r.headers.get("Content-Type", "")[:40], r.headers.get("Content-Length"), r.headers.get("Last-Modified"))
-    except urllib.error.HTTPError as e:
-        print("HEAD", label, e.code)
-    except Exception as e:
-        print("HEAD", label, 0, str(e)[:80])
-
-
-def anchors(label, url, href_pat, text_pat=None, limit=60):
-    st, ct, b = fetch(url)
-    if st != 200:
-        print("ANC", label, "STATUS", st, ct[:80]); return
-    s = b.decode("utf-8", "replace")
-    n = 0
-    for m in re.finditer(r'<a\s[^>]*?href="([^"]*' + href_pat + r'[^"]*)"[^>]*>(.*?)</a>', s, flags=re.S):
-        t = unicodedata.normalize("NFKC", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(2)))).strip()
-        if text_pat and not re.search(text_pat, t):
-            continue
-        print("ANC", label, t[:120], "|", m.group(1).replace("&amp;", "&")[:170])
-        n += 1
-        if n >= limit: break
-    print("ANC", label, "count", n)
-
-
-
 E = "https://www.e-stat.go.jp/stat-search/files?page=1&"
-
-
-def titles(label, url, pat, limit=40, width=110):
-    st, ct, b = fetch(url)
-    if st != 200:
-        print("TTL", label, "STATUS", st); return
-    t = text_of(b)
-    ms = [t[max(0, m.start() - 10):m.end() + width] for m in re.finditer(pat, t)][:limit]
-    print("TTL", label, "count", len(ms))
-    for x in ms:
-        print("   ", x)
-
-
-
-def dump(label, url, start_pat=r"表番号", n=1800):
-    st, ct, b = fetch(url)
-    if st != 200:
-        print("DMP", label, "STATUS", st); return
-    t = text_of(b).replace("&nbsp;", " ")
-    m = re.search(start_pat, t)
-    i = m.start() if m else 0
-    print("DMP", label, len(t), "|", t[i:i + n])
-
-
-
-
-import csv, io
 L = E + "layout=datalist&"
 
 
-def statinf(label, url, limit=40):
-    """一覧のページの statInfId と、その前の表題。"""
-    st, ct, b = fetch(url)
-    if st != 200:
-        print("SID", label, "STATUS", st); return []
+def fetch(url, tries=4):
+    err = None
+    for i in range(tries):
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=180)
+            return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, b""
+        except Exception as e:
+            err = e
+            time.sleep(5 * (i + 1))
+    return 0, str(err).encode()
+
+
+def list_1_2(pref):
+    t3 = f"{1250570 + int(pref) - 1:012d}"
+    url = L + f"toukei=00200521&tstat=000001230925&cycle=0&tclass1=000001230926&tclass2=000001250569&tclass3={t3}"
+    st, b = fetch(url)
     s = b.decode("utf-8", "replace")
-    out, prev = [], 0
+    prev = 0
     for m in re.finditer(r"statInfId=(\d+)&(?:amp;)?fileKind=(\d)", s):
         t = unicodedata.normalize("NFKC", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s[prev:m.start()]))).replace("&nbsp;", " ")
         prev = m.end()
-        tm = re.findall(r"表番号\s*(\S+)\s+(.+?)\s+(?:調査年月|$)", t)
-        out.append((m.group(1), m.group(2), tm[-1] if tm else t.strip()[-80:]))
-    for x in out[:limit]:
-        print("SID", label, x)
+        tm = re.findall(r"表番号\s*(\S+)\s", t)
+        if tm and m.group(2) == "1" and tm[-1] == "1-2":
+            return m.group(1)
+    return None
+
+
+KAN = {"〇": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+KRE = re.compile("[〇一二三四五六七八九十]+")
+
+
+def kan(m):
+    t = m.group(0)
+    if "十" not in t:
+        return "".join(str(KAN[c]) for c in t)
+    a, _, b = t.partition("十")
+    if "十" in b or len(a) > 1 or len(b) > 1:
+        return t
+    return str((KAN[a] if a else 1) * 10 + (KAN[b] if b else 0))
+
+
+def norm(s):
+    s = unicodedata.normalize("NFKC", s or "")
+    s = "".join(s.split()).replace("ヶ", "ケ").replace("ヵ", "カ")
+    return KRE.sub(kan, s)
+
+
+def num(x):
+    x = (x or "").strip().replace(",", "")
+    return int(x) if x.isdigit() else 0
+
+
+def study(pref):
+    out = []
+    try:
+        st, zb = fetch(f"https://www.e-stat.go.jp/gis/statmap-search/data?dlserveyId=A002005212020&code={pref}&coordSys=1&format=shape&downloadType=5&datum=2011")
+        z = zipfile.ZipFile(io.BytesIO(zb))
+        dbf = next(n for n in z.namelist() if n.lower().endswith(".dbf"))
+        r = shapefile.Reader(dbf=io.BytesIO(z.read(dbf)), encoding="cp932")
+        fields = [f[0] for f in r.fields[1:]]
+        b20 = {}
+        for rec in r.iterRecords():
+            d = dict(zip(fields, rec))
+            if int(d.get("HCODE") or 0) == 8154:
+                continue
+            k = str(d["KEY_CODE"]).strip()
+            if len(k) <= 5:
+                continue
+            sn, city, jinko = str(d.get("S_NAME") or "").strip(), str(d.get("CITY_NAME") or "").strip(), int(d.get("JINKO") or 0)
+            if k in b20:
+                b20[k] = (sn, city, b20[k][2] + jinko)
+            else:
+                b20[k] = (sn, city, jinko)
+        sid = list_1_2(pref)
+        st, b = fetch(f"https://www.e-stat.go.jp/stat-search/file-download?statInfId={sid}&fileKind=1")
+        rows = list(csv.reader(io.StringIO(b.decode("cp932", "replace"))))
+        at = next(i for i, x in enumerate(rows) if "市区町村コード" in [c.strip() for c in x])
+        h = [c.strip() for c in rows[at]]
+        c = {n: i for i, n in enumerate(h)}
+        t25, muni = {}, {}
+        for x in rows[at + 1:]:
+            if len(x) < len(h) or ("男女" in c and x[c["男女"]].strip() != "総数"):
+                continue
+            town = x[c["町丁字コード"]].strip()
+            mc = x[c["市区町村コード"]].strip()
+            pop = num(x[c["総数"]])
+            if town in ("", "-"):
+                if len(mc) == 5:
+                    muni[mc] = (x[c["市区町村名"]].strip() if "市区町村名" in c else "", pop)
+                continue
+            a, j = x[c["大字・町名"]].strip(), x[c["字・丁目名"]].strip()
+            t25[mc + town] = ((a if a != "-" else "") + (j if j != "-" else ""), pop)
+        # 葉の行（子の行がない）
+        parents = {k[:9] for k in t25 if len(k) == 11}
+        leaves = {k for k in t25 if not (len(k) == 9 and k in parents)}
+        # 境界と同じコード・名前の町丁
+        hits = {}
+        for k, (sn, city, _) in b20.items():
+            cand = [k] + ([k[:9]] if len(k) == 11 and k.endswith("00") else [])
+            hit = next((x for x in cand if x in t25), None)
+            if hit and norm(t25[hit][0] or city) == norm(sn or city):
+                hits[k] = hit
+        covered = set()
+        for k, hit in hits.items():
+            if len(hit) == 9 and hit in parents:
+                covered |= {l for l in leaves if l[:9] == hit}
+            else:
+                covered.add(hit)
+        b9 = {k[:9] for k in b20}
+        unused = [l for l in leaves if l not in covered and t25[l][1] > 0]
+        by_muni = {}
+        for l in unused:
+            in_b = l in b20 or l + "00" in b20 or (len(l) == 9 and any(k[:9] == l for k in b20))
+            kind = "namediff" if in_b else ("newchome" if l[:9] in b9 else "newtown")
+            by_muni.setdefault(l[:5], []).append((l, kind))
+        # 町丁ごとの人口の変化（2020年の境界の人口 → 2025年の表）
+        drops = {}
+        n_drop_all = n_town_all = 0
+        for k, hit in hits.items():
+            p20 = b20[k][2]
+            if len(hit) == 9 and hit in parents and len(k) == 11:
+                continue
+            p25 = t25[hit][1]
+            if p20 >= 100:
+                n_town_all += 1
+                if p25 < 0.6 * p20:
+                    n_drop_all += 1
+                    drops.setdefault(k[:5], []).append((k, b20[k][0], p20, p25))
+        n_muni = len(muni)
+        perfect = sum(1 for m in muni if m not in by_muni)
+        out.append(f"PREF {pref} b20={len(b20)} t25={len(t25)} hits={len(hits)} munis={n_muni} perfect={perfect} towns100={n_town_all} drops={n_drop_all}")
+        for m, lst in sorted(by_muni.items()):
+            name, P = muni.get(m, ("?", 0))
+            cov = sum(t25[l][1] for l in covered if l[:5] == m)
+            kinds = {}
+            for l, kd in lst:
+                kinds.setdefault(kd, [0, 0])
+                kinds[kd][0] += 1
+                kinds[kd][1] += t25[l][1]
+            new9 = {l[:9] for l, kd in lst if kd == "newchome"}
+            sib = [k for k in hits if k[:9] in new9]
+            sib_pop = sum(b20[k][2] for k in sib)
+            dr = drops.get(m, [])
+            out.append(f"MUNI {m} {name} P={P} covered={cov} gap={P - cov} kinds={kinds} siblings={len(sib)}({sib_pop}) drops={len(dr)}")
+            for l, kd in sorted(lst)[:6]:
+                out.append(f"  UNUSED {l} {kd} {t25[l][0]} {t25[l][1]}")
+            for d in dr[:6]:
+                out.append(f"  DROP {d}")
+        for m, dr in sorted(drops.items()):
+            if m in by_muni:
+                continue
+            out.append(f"DROPONLY {m} {muni.get(m, ('?',))[0]} {len(dr)} " + " ".join(f"{d[1]}:{d[2]}>{d[3]}" for d in dr[:5]))
+    except Exception as e:
+        out.append(f"PREF {pref} ERROR {e!r}")
     return out
 
 
-def show_csv(label, url, enc="cp932", n=9):
-    st, ct, b = fetch(url)
-    if st != 200:
-        print("CSV", label, "STATUS", st); return None
-    try:
-        text = b.decode(enc)
-    except UnicodeDecodeError:
-        text = b.decode("utf-8-sig", "replace"); enc = "utf-8?"
-    rows = list(csv.reader(io.StringIO(text)))
-    print("CSV", label, "bytes", len(b), "enc", enc, "rows", len(rows))
-    for r in rows[:n]:
-        print("   ", r[:40])
-    hdr = next((i for i, r in enumerate(rows) if "市区町村コード" in [c.strip() for c in r]), None)
-    if hdr is not None:
-        h = [c.strip() for c in rows[hdr]]
-        print("CSVH", label, "header_at", hdr, h)
-        body = rows[hdr + 1:]
-        for k in ("秘匿処理", "男女"):
-            if k in h:
-                vals = {}
-                for r in body:
-                    if len(r) > h.index(k):
-                        vals[r[h.index(k)].strip()] = vals.get(r[h.index(k)].strip(), 0) + 1
-                print("CSVV", label, k, dict(list(vals.items())[:10]))
-        for r in body[:4] + body[200:203]:
-            print("   ", r[:30])
-    return rows
-
-
-
-
-
-check("kaigourl", "https://www.e-stat.go.jp/stat-search/files?page=1&layout=datalist&tstat=000001031648&tclass1=000001246736", [r"介護保険事業状況報告", r"令和6年度", r"保険者別"], width=60, limit=3)
-check("r6url", "https://www.env.go.jp/recycle/waste_tech/ippan/r6/index.html", [r"令和6年度", r"市町村"], width=60, limit=3)
-check("ippanurl", "https://www.env.go.jp/recycle/waste_tech/ippan/index.html", [r"一般廃棄物処理実態調査"], width=60, limit=2)
+with cf.ThreadPoolExecutor(4) as ex:
+    for lines in ex.map(study, [f"{i:02d}" for i in range(1, 48)]):
+        print("\n".join(lines), flush=True)
