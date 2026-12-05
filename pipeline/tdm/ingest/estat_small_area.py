@@ -363,24 +363,38 @@ def same_name_keys(conn: sqlite3.Connection, table: Table, keys: dict[str, str],
 
     境界より新しい時点の表（2025年の小地域集計を2020年の境界に重ねる）で、地域コードが同じでも区域が変わった
     町丁・字等（コードを別の町に付け直した、町名を変えたなど）に値を入れないため。丁目のない町・字（境界の
-    KEY_CODE の末尾が 00）は表の町・字の行（9桁）と比べる。名前のない地域（境界・表とも）は市区町村の名前で比べる。
-    同じ名前でまとめた地域（#183）は、まとめた KEY_CODE がすべて合うときだけ残す。"""
+    KEY_CODE の末尾が 00、または9桁）は表の町・字の行（9桁）と比べる。名前のない地域（境界・表とも）は市区町村の
+    名前で比べる。同じ名前でまとめた地域（#183）は、まとめた KEY_CODE がすべて合うときだけ残す。
+
+    表の町・字の行（9桁）の下に丁目などの行（11桁）があるときは、町・字の行はその合計なので使わない（2020年の境界の
+    丁目のない区域より広い。富士吉田市の大明見は2020年に丁目のない区域が0人、2025年の表の大明見の行は丁目を含む
+    2,697人）。その町・字の丁目のない部分の行（末尾 00、同じ名前）があればそれを当て、返す KEY_CODE もその行の
+    コード（11桁）にする（match_rows でその行が対応するように）。なければ値なし。"""
     rows = {r["KEY_CODE"].strip(): r for r in table.rows}
+    parents = {k[:9] for k in rows if len(k) == 11}
     names = {r[0]: (r[1], r[2]) for r in conn.execute(
         """SELECT a.entity_id, a.name, m.name FROM entities a JOIN entities m ON m.entity_id = a.parent_id
            WHERE a.entity_type = 'small_area' AND a.entity_id LIKE ?""", (f"area-{pref}%",))}
     ok: set[str] = set()
+    alias: dict[str, str] = {}   # 境界の KEY_CODE → 表の行のコード（丁目のない部分の行を当てるとき）
     for key, entity_id in keys.items():
-        row = rows.get(key) or (rows.get(key[:9]) if len(key) == 11 and key.endswith("00") else None)
-        if row is None or entity_id not in names:
+        code = key if key in rows else (key[:9] if len(key) == 11 and key.endswith("00") else None)
+        if code is None or code not in rows or entity_id not in names:
             continue
+        remainder = code in parents
+        if remainder:
+            code += "00"
+            if code not in rows or (code != key and code in keys):
+                continue
         name, muni = names[entity_id]
-        if town_name_key(row.get("S_NAME") or muni) == town_name_key(name or muni):
+        if town_name_key(rows[code].get("S_NAME") or muni) == town_name_key(name or muni):
             ok.add(key)
+            if remainder and code != key:
+                alias[key] = code
     members: dict[str, list[str]] = {}
     for key, entity_id in keys.items():
         members.setdefault(entity_id, []).append(key)
-    return {k: e for k, e in keys.items() if all(m in ok for m in members[e])}
+    return {alias.get(k, k): e for k, e in keys.items() if all(m in ok for m in members[e])}
 
 
 # 新しい町丁・字等の名前が、もとの町丁・字等の名前のあとに続ける形（「愛野」→「愛野南一丁目」「谷保」→「谷保四丁目」）

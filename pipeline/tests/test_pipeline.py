@@ -1693,6 +1693,14 @@ def test_census2025_small_area(built):
         assert "区域の一部がそこへ分かれたとみられるため" in row["note"]
     others = [r for e, r in p25.items() if e.startswith("area-13299") and e != split]
     assert others and all(r["value"] is not None for r in others)
+    # 町の行が丁目を含む合計のときは、2020年の境界の丁目のない区域に当てない。丁目のない部分の行（末尾00）があればそれを当てる
+    regrouped = "area-" + cells[fixture.CELL25_REGROUPED][0]
+    assert p25[regrouped]["value"] is None and p25[regrouped]["status"] == "not_applicable"
+    assert cells[fixture.CELL25_REGROUPED][0][5:9] in {k[5:9] for k in pop if len(k) == 9}   # 町の行は表にある
+    t13299 = {k: r for k, r in table("census2025_small_area_population").items() if k.startswith("13299")}
+    remainder = split.removeprefix("area-")
+    assert remainder in t13299 and p25["area-" + next(
+        k for k, name, _ in fixture._cells("13299", "試験町", 139.64, 35.66) if name.endswith("1丁目"))]["value"] is not None
     # 2020年の境界にない新町一丁目（120人）は、値を入れない町丁目（名前が変わった・表にない）に収まるとみて、
     # サンプル区のほかの町丁目は値を残す
     assert p25["area-" + first]["value"] is not None
