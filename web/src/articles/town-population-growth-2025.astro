@@ -14,6 +14,7 @@ const HARUMI = "area-13102038005";
 const WAKABA = "area-12106015003";
 const KACHIDOKI = "area-13102036004";
 const MINOWA = "area-14109053002";
+const NOBORITO = "area-14135601000";
 const OTAKANOMORI = "area-12220065001";
 const SAIJO = "area-34212010301";
 const CHIHAYA = "area-40131031005";
@@ -32,15 +33,20 @@ check((harumi?.to.value ?? 0) >= 10000 && (harumi?.from.value ?? Infinity) < 200
 const up = all.filter((r) => r.difference > 0);
 const over1000 = all.filter((r) => r.difference >= 1000);
 check(up.length / all.length >= 0.2 && up.length / all.length < 0.25, "人口の増えた町丁・字等が全体の2割ほどではありません");
-// 上位10はすべて東京都・神奈川県・千葉県・埼玉県。9つは11階建以上の共同住宅に住む世帯が半分を超え、すべて子どもの割合が全国より高い
+// 上位10はすべて東京都・神奈川県・千葉県・埼玉県。8つは11階建以上の共同住宅に住む世帯が半分を超え、9つは子どもの割合が全国より高い（どちらも登戸のほか）
 check(top.every((r) => ["11", "12", "13", "14"].includes(r.entity_id.slice(5, 7))), "人口の増えた数の上位10に、東京圏の1都3県の外の町丁目があります");
 const tall = top.filter((r) => (raw(HIGH, P, r.entity_id) ?? 0) > 50);
-check(tall.length === 9 && !tall.some((r) => r.entity_id === MINOWA), "上位10のうち、11階建以上の共同住宅に住む世帯が半分を超えるのが9つ（箕輪町二丁目のほか）ではありません");
+check(tall.length === 8 && !tall.some((r) => r.entity_id === MINOWA || r.entity_id === NOBORITO),
+  "上位10のうち、11階建以上の共同住宅に住む世帯が半分を超えるのが8つ（箕輪町二丁目・登戸のほか）ではありません");
 const kidsNation = nationalRaw(KIDS, P) ?? Infinity;
-check(top.every((r) => (raw(KIDS, P, r.entity_id) ?? 0) > kidsNation), "上位10のすべてで、15歳未満の割合が全国より高いわけではありません");
-// 10位はおおたかの森北一丁目。東京圏の外では11〜13位の西条町寺家・千早五丁目・香椎照葉六丁目
-check(top[9]?.entity_id === OTAKANOMORI, "人口の増えた数の10位が、おおたかの森北一丁目ではありません");
-check(ids(all.slice(10, 13)) === [SAIJO, CHIHAYA, KASHII].join(), "人口の増えた数の11〜13位が、西条町寺家・千早五丁目・香椎照葉六丁目ではありません");
+const kidsHigh = top.filter((r) => (raw(KIDS, P, r.entity_id) ?? 0) > kidsNation);
+check(kidsHigh.length === 9 && !kidsHigh.some((r) => r.entity_id === NOBORITO), "上位10のうち、15歳未満の割合が全国より高いのが9つ（登戸のほか）ではありません");
+// 登戸は、2020年にも2万人を超える人が住んでいた人口の多い町
+const noborito = top.find((r) => r.entity_id === NOBORITO);
+check((noborito?.from.value ?? 0) >= 20000, "登戸の2020年の人口が2万人以上ではありません");
+// 表の外の11位はおおたかの森北一丁目。東京圏の外では12〜14位の西条町寺家・千早五丁目・香椎照葉六丁目
+check(all[10]?.entity_id === OTAKANOMORI, "人口の増えた数の11位が、おおたかの森北一丁目ではありません");
+check(ids(all.slice(11, 14)) === [SAIJO, CHIHAYA, KASHII].join(), "人口の増えた数の12〜14位が、西条町寺家・千早五丁目・香椎照葉六丁目ではありません");
 // 中央区は、2025年に生まれた人が亡くなった人を最も多く上回ったまち
 check(rankNumber("juki_natural_change", "2025-01-01", CHUO) === 1, "中央区の自然増減が全国1位ではありません");
 const people = (n: number | null | undefined) => `${formatNumber(n ?? Number.NaN, 0)}人`;
@@ -57,7 +63,7 @@ const people = (n: number | null | undefined) => `${formatNumber(n ?? Number.NaN
     1,000人以上増えた町丁目は{formatNumber(over1000.length, 0)}しかありません。
   </p>
   <ArticleCompare from={{ id: ID, period: P0, label: "2020年" }} to={{ id: ID, period: P, label: "2025年" }} level="small_area" as="points" n={10}
-    expect={[HARUMI, WAKABA, KACHIDOKI, OTAKANOMORI]} caption="人口が増えた町丁目（2020年→2025年）" />
+    expect={[HARUMI, WAKABA, KACHIDOKI, NOBORITO]} caption="人口が増えた町丁目（2020年→2025年）" />
 
   <h2>晴海五丁目：選手村の跡が街になった</h2>
   <p>
@@ -81,12 +87,16 @@ const people = (n: number | null | undefined) => `${formatNumber(n ?? Number.NaN
   <h2>上位10は、すべて東京都と近くの3県</h2>
   <p>
     上位10の町丁目は、すべて東京都・神奈川県・千葉県・埼玉県にあります。
-    10のうち9つは、2025年に11階建て以上の共同住宅に住む世帯が半分を超えていて、大きなマンションができたところに人が移り住んだと考えられます。
-    15歳未満の子どもの割合も、10の町丁目すべてで全国（{nationalValue(KIDS, P)}）を上回っていて、子育て世帯の多い町丁目のようです。
+    10のうち8つは、2025年に11階建て以上の共同住宅に住む世帯が半分を超えていて、大きなマンションができたところに人が移り住んだと考えられます。
+    15歳未満の子どもの割合も、10のうち9つで全国（{nationalValue(KIDS, P)}）を上回っていて、子育て世帯の多い町丁目のようです。
   </p>
   <p>
-    10位には、千葉県流山市のおおたかの森北一丁目が入ります。
-    東京圏の外で人口が最も増えたのは、11位の広島県東広島市の西条町寺家で、福岡市東区の千早五丁目と香椎照葉六丁目が12位・13位に入ります。
+    5位の川崎市多摩区の登戸は、2020年にも{man(noborito?.from.value ?? null)}人が住んでいた人口の多い町で、5年間の増加率は{formatNumber(noborito ? (noborito.difference / (noborito.from.value as number)) * 100 : Number.NaN, 1)}%です。
+    もともと人口の多い区域では、増えた割合がほかより小さくても、増えた数は大きくなります。
+  </p>
+  <p>
+    表の外では、11位に千葉県流山市のおおたかの森北一丁目が入ります。
+    東京圏の外で人口が最も増えたのは、12位の広島県東広島市の西条町寺家で、福岡市東区の千早五丁目と香椎照葉六丁目が13位・14位に入ります。
     <ArticleLink slug="population-growth-2010-2025">流山市のように、人口が増え続けるまち</ArticleLink>
   </p>
 
