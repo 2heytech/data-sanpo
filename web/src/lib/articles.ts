@@ -39,6 +39,34 @@ export interface Article {
 
 export const ARTICLES: Article[] = [
   {
+    slug: "flattest-prefecture",
+    title: "日本一平らな県はどこ？：平らな土地の割合の都道府県ランキング",
+    description: "傾きが3度未満の平らな土地の割合を都道府県で比べます。1位は埼玉県で、2位の茨城県とはわずかな差。傾きの平均では茨城県が1位、標高が最も低いのは千葉県です。平らな土地が少ない高知県や、東京都の利島村も見ます。",
+    published: "2026-12-18",
+    theme: "land",
+    indicators: ["slope_flat_share", "slope_mean"],
+    mapHref: "/map/?i=slope_flat_share&p=2026-10-01&a=pref-11&l=prefecture",
+  },
+  {
+    slug: "town-population-growth-2025",
+    title: "5年で人口が1万人になった町丁目はどこ？：2025年国勢調査の町丁目の人口増加ランキング",
+    description: "2025年国勢調査の町丁目の人口を2020年と比べ、増えた人数の順に並べます。1位は選手村の跡に晴海フラッグができた東京都中央区の晴海五丁目、2位は幕張ベイパークのある千葉市美浜区の若葉三丁目。上位10はすべて東京圏です。",
+    published: "2026-12-16",
+    theme: "population",
+    indicators: ["population_total", "population_change_rate"],
+    mapIndicator: "population_change_rate",
+    mapHref: "/map/?i=population_total&p=2025-10-01&a=area-13102038005&l=small_area",
+  },
+  {
+    slug: "children-share-rise",
+    title: "子どもの割合が5年前より上がったまちはどこ？：2025年国勢調査の15歳未満の割合",
+    description: "15歳未満の子どもの割合が2020年より上がった市区町村は、全国で81だけでした（2025年国勢調査）。1位は町に学校が戻った福島県大熊町、人口5,000人以上では北海道南幌町。国分寺市・明石市など人口10万人以上の8つの市区も見ます。",
+    published: "2026-12-14",
+    theme: "life",
+    indicators: ["children_0_14_share", "child_woman_ratio"],
+    mapHref: "/map/?i=children_0_14_share&p=2025-10-01&a=muni-01423&l=municipality",
+  },
+  {
     slug: "commute-bus",
     title: "バスで通勤・通学する人がいちばん多いまちは？：乗合バスの利用率ランキング",
     description: "通勤・通学に乗合バスを使う人の割合（2020年国勢調査）を市区町村で比べます。1位は町内に鉄道の駅がない神奈川県葉山町。上位に多い横浜市の区、坂の多い長崎市、福岡市・札幌市・京都市の区も見ます。",

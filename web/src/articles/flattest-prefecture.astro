@@ -1,0 +1,121 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import ArticleRanking from "../components/ArticleRanking.astro";
+import { check, rankNumber, ranking, raw, rows, value } from "../lib/articleData";
+import { formatNumber } from "../lib/format";
+
+const ID = "slope_flat_share";
+const SLOPE = "slope_mean";
+const ELEV = "elevation_mean";
+const RANGE = "elevation_range";
+const FOREST = "land_use_forest_share";
+const P = "2026-10-01";
+const FP = "2021-04-01";
+const SAITAMA = "pref-11";
+const IBARAKI = "pref-08";
+const CHIBA = "pref-12";
+const KOCHI = "pref-39";
+const SOKA = "muni-11221";
+const WARABI = "muni-11223";
+const SUMIDA = "muni-13107";
+const TOSHIMA = "muni-13362";
+const HINOHARA = "muni-13307";
+const HIGASHICHICHIBU = "muni-11369";
+const v = (id: string, entity: string, period = P) => raw(id, period, entity) ?? Number.NaN;
+
+// 書き出し: 1位は埼玉県で、2位の茨城県とは0.1ポイントほどの差。3位は千葉県
+const top = ranking(ID, P, "prefecture", "high", 3, [SAITAMA, IBARAKI, CHIBA]);
+check(top.map((r) => r.entity_id).join() === [SAITAMA, IBARAKI, CHIBA].join(), "平らな土地の割合の上位3が、埼玉県・茨城県・千葉県の順ではありません");
+const gap = v(ID, SAITAMA) - v(ID, IBARAKI);
+check(gap > 0 && gap < 0.2, "埼玉県と茨城県の差が0.2ポイント未満ではありません");
+// 最も低いのは高知県で、埼玉県の10分の1ほど
+ranking(ID, P, "prefecture", "low", 1, [KOCHI]);
+check(v(ID, KOCHI) / v(ID, SAITAMA) < 0.11, "高知県の平らな土地の割合が、埼玉県の10分の1ほどではありません");
+// 埼玉県: 市町村の3分の2ほどが90%以上。草加市・蕨市は100%（傾きが3度以上の地点がない）。西の東秩父村は県で最も低い
+const munis = rows(ID, P, "municipality").filter((r) => r.value !== null);
+const saitama = munis.filter((r) => r.entity_id.startsWith("muni-11")).sort((a, b) => (b.value as number) - (a.value as number));
+const flat90 = saitama.filter((r) => (r.value ?? 0) >= 90);
+check(flat90.length / saitama.length >= 0.6 && flat90.length / saitama.length < 0.7, "埼玉県の市町村のうち、平らな土地が90%以上のものが3分の2ほどではありません");
+const all100 = munis.filter((r) => r.value === 100);
+check([SOKA, WARABI, SUMIDA].every((id) => all100.some((r) => r.entity_id === id)), "草加市・蕨市・墨田区の平らな土地の割合が100%ではありません");
+check(saitama[saitama.length - 1]?.entity_id === HIGASHICHICHIBU, "埼玉県で平らな土地の割合が最も低いのが東秩父村ではありません");
+// 茨城県: 平均傾斜は都道府県で最も小さい。埼玉県は4位
+check(rankNumber(SLOPE, P, IBARAKI) === 47 && rankNumber(SLOPE, P, SAITAMA) === 44, "平均傾斜の小さい方の1位が茨城県・4位が埼玉県ではありません");
+// 千葉県: 平均標高も高低差も都道府県で最も小さいのに、平らな土地の割合は3位
+check(rankNumber(ELEV, P, CHIBA) === 47 && rankNumber(RANGE, P, CHIBA) === 47, "千葉県の平均標高・高低差が都道府県で最も小さくありません");
+// 平らな土地が少ない県: 高知県は森林の割合が全国1位。市区町村で最も低いのは利島村、2番目は檜原村
+check(rankNumber(FOREST, FP, KOCHI) === 1, "高知県の森林の割合が全国1位ではありません");
+const lowest = ranking(ID, P, "municipality", "low", 2);
+check(lowest[0]?.entity_id === TOSHIMA && lowest[1]?.entity_id === HINOHARA, "平らな土地の割合が最も低いのが利島村、2番目が檜原村ではありません");
+---
+<Article slug="flattest-prefecture">
+  <p>
+    平らな土地の割合が日本一高い都道府県は、埼玉県でした。県の地面の{value(ID, P, SAITAMA)}が、傾きが3度未満の平らな土地です。
+    2位の茨城県（{value(ID, P, IBARAKI)}）とは{formatNumber(gap, 1)}ポイントほどの差で、3位は千葉県（{value(ID, P, CHIBA)}）です。
+  </p>
+  <p>
+    平らな土地の割合は、約10m間隔の標高から地面の各所の傾きを求め、傾きが3度未満の地点がどれだけあるかを表したものです。
+    最も低いのは高知県の{value(ID, P, KOCHI)}で、埼玉県の10分の1ほどです。
+  </p>
+  <ArticleRanking id={ID} period={P} level="prefecture" n={10} expect={[SAITAMA, IBARAKI, CHIBA]} caption="平らな土地の割合が高い都道府県（2026年）" />
+
+  <h2>埼玉県：東は関東平野、西は秩父の山</h2>
+  <p>
+    埼玉県は、西部の秩父の山地と、東部の平地に大きく分かれます。埼玉県も、平地が県の面積の約61%を占めるとしています（埼玉県の統計年鑑）。
+    県の{formatNumber(saitama.length, 0)}市町村のうち{formatNumber(flat90.length, 0)}は、平らな土地が90%を超えています。
+    草加市と蕨市は100%で、傾きが3度以上の地点が1つもありません。
+  </p>
+  <p>
+    一方、西の東秩父村は{value(ID, P, HIGASHICHICHIBU)}で、県で最も低くなっています。
+    平らな東部と山の西部の差が大きいのが、埼玉県の特徴です。
+  </p>
+
+  <h2>茨城県：傾きの平均では日本一</h2>
+  <p>
+    地面の傾きの平均（平均傾斜）で比べると、最もなだらかなのは茨城県の{value(SLOPE, P, IBARAKI)}で、埼玉県（{value(SLOPE, P, SAITAMA)}）は4番目です。
+    埼玉県は平らな土地が多い一方で、西部の山が急なため、平均すると傾きが大きくなると考えられます。
+    どの比べ方をするかで、「日本一平らな県」は埼玉県にも茨城県にもなります。
+  </p>
+
+  <h2>千葉県：高い山がないのに3位</h2>
+  <p>
+    千葉県は、平均の標高（{value(ELEV, P, CHIBA)}）も、いちばん高い所と低い所の差（{value(RANGE, P, CHIBA)}）も、都道府県で最も小さい県です。
+    気象庁によると、千葉県は標高500m以上の土地がない唯一の県で、房総半島の南部には200〜400m級の丘陵が連なっています（気象庁の資料）。
+    高い山はなくても、丘陵の斜面が多いため、平らな土地の割合では3位になっていると考えられます。
+    <ArticleLink slug="elevation">市区町村の平均標高</ArticleLink>
+  </p>
+
+  <h2>平らな土地が少ないのは高知県</h2>
+  <p>
+    平らな土地の割合が最も低い高知県は、森林の割合が{value(FOREST, FP, KOCHI)}で全国1位です。
+    市区町村では、東京都の利島村（{value(ID, P, TOSHIMA)}）が最も低く、2番目も東京都の檜原村です。
+    東京都には平らな土地が100%の墨田区もあり、全国で最も平らなまちと、平らな土地が最も少ないまちの両方があります。
+    <ArticleLink slug="slope-building">坂の多いまち</ArticleLink>
+  </p>
+
+  <h2>日本一平らな県は埼玉県、わずかな差で茨城県</h2>
+  <p>
+    平らな土地の割合で日本一の県は埼玉県で、茨城県とはわずかな差でした。傾きの平均で比べると茨城県が1位になり、標高が最も低いのは千葉県です。
+    関東平野の広がる3つの県が、平らさの上位を分け合っています。
+    地図では、市区町村や町丁目ごとに平らな土地の割合を見られます。自分のまちも確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${SAITAMA}&l=prefecture`}>平らな土地の割合を地図で見る</a>
+    <a class="button secondary" href={`/map/?i=${SLOPE}&p=${P}&a=${IBARAKI}&l=prefecture`}>平均傾斜を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>建物や木の高さを除いた、地面の傾きです。約10m間隔の標高から計算しているため、崖や石垣のような短い段差はなだらかになります。</li>
+    <li>湖や川の水面も、平らな土地に数えています。都道府県の値は、市区町村の地点の数を合計して計算しています。</li>
+    <li>
+      「平地」の決め方は資料によって違うため、県の資料の割合とは一致しないことがあります。
+      <ArticleLink slug="reading-public-data">公開データを読むときの注意</ArticleLink>
+    </li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>
