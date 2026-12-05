@@ -2439,8 +2439,12 @@ def census2025_values(base: dict, seed: int = 42) -> dict[str, dict[str, int]]:
 # CELL25_DROPPED は表にない（2020年の境界にだけある）、CELL25_NEW は2020年の境界にない新しいコード
 CELL25_RENAMED, CELL25_DROPPED = 9, 10
 CELL25_NEW = ("050001", "新町", "一丁目")
-# ためし市の丁目のない町（試験町字はずれ）の区域の一部が、2025年に新しい町丁目（試験町字はずれ南一丁目）に分かれた例
+# ためし市の丁目のない町（試験町字はずれ）の区域の一部が、2025年に新しい町丁目（試験町字はずれ南一丁目）に分かれた例。
+# 表の町の行（0900）はその下の行（丁目のない部分 090000 と南一丁目）の合計（実ファイルと同じ形）
 CELL25_CARVED = ("090101", "試験町字はずれ", "南一丁目")
+# サンプル区の丁目のない町（見本町字はずれ）は、2025年に一丁目・二丁目に分かれた（新しいコード、丁目のない部分の行はない）。
+# 表の町の行（0900）は丁目の合計なので、2020年の境界の見本町字はずれには当てない（#263）
+CELL25_REGROUPED = 12
 TOWN25_TABLES = {   # 表番号 → (出典のキーの末尾, 題名, 列名の1行上の分類, 列名, 分類の列)
     "1-2": ("population", "男女別人口及び世帯数－町丁・字等", ["人口"] * 3 + ["世帯数"], ["総数", "男", "女", "-"], None),
     "2": ("foreign", "男女別人口、日本人人口、外国人人口及び世帯数－町丁・字等",
@@ -2489,13 +2493,20 @@ def _write_census2025_small_area(directory: Path, base: dict) -> dict[str, Path]
             code = key[5:9] if key.endswith("00") else key[5:]
             if city5 == "13199" and i == CELL25_RENAMED:
                 name = "改名町"
+            if city5 == "13199" and i == CELL25_REGROUPED:
+                half = (pop // 2, hh // 2)
+                areas += [(code, "3", name, "-", pop, hh), (code + "01", "4", name, "一丁目", pop - half[0], hh - half[1]),
+                          (code + "02", "4", name, "二丁目", *half)]
+                continue
+            if city5 == "13299" and key.endswith("00"):
+                areas += [(code, "3", name, "-", pop + 150, hh + 70), (code + "00", "4", name, "-", pop, hh),
+                          (*CELL25_CARVED[:1], "4", *CELL25_CARVED[1:], 150, 70)]
+                continue
             # 丁目の名前は「見本町」＋「一丁目」のように分かれ、漢数字で書く
             oaza, aza = (name.split("1丁目")[0], "一丁目") if name.endswith("1丁目") else (name, "-")
             areas.append((code, "4" if len(code) == 6 else "3", oaza, aza, pop, hh))
         if city5 == "13199":
             areas.append((*CELL25_NEW[:1], "4", *CELL25_NEW[1:], 120, 60))
-        if city5 == "13299":
-            areas.append((*CELL25_CARVED[:1], "4", *CELL25_CARVED[1:], 150, 70))
         if SPLIT_KEY.startswith(city5):
             # 同じ名前でまとめた町丁目（#183）の、町のコードが違う区域（人口0）
             areas.append((SPLIT_KEY[5:], "4", cells[0][1].split("1丁目")[0], "一丁目", 0, 0))
