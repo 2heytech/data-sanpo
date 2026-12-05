@@ -2,15 +2,19 @@
 // 実データで、本文が前提にしている値・地域が見つからないときは例外を投げてビルドを止める
 // （データを差し替えたあとに、本文と表が食い違ったまま公開しないため。設計変更記録 #126）。
 // 開発用の架空データ（fixture）や都道府県を絞ったプレビューでは地域も値も足りないので、止めずに「—」を出す。
-import { loadAreas, loadFacilityPoints, loadIndicators, loadLandPoints, loadPlace, loadSmallAreas, loadStations, loadValues, RELEASE } from "./data";
+import {
+  loadAreas, loadFacilityPoints, loadIndicators, loadLandPoints, loadPlace, loadSmallAreaRows, loadSmallAreas, loadStations, loadValues, RELEASE,
+} from "./data";
 import { formatNumber, formatValue, ranked } from "./format";
 import type {
   FacilityPoint, Indicator, LandPoint, LandPriceFile, Station, TransportFile, TransportPoint, ValueRow, WeatherElement, WeatherFile, WeatherStation,
 } from "./types";
 
-export type ArticleLevel = "municipality" | "prefecture";
+/** small_area は町丁・字等（全国。compareRanking で町丁目の人口の増え方を並べるときなど） */
+export type ArticleLevel = "municipality" | "prefecture" | "small_area";
 
-const CHUNK: Record<ArticleLevel, string> = { municipality: "municipalities", prefecture: "prefectures" };
+const CHUNK: Record<Exclude<ArticleLevel, "small_area">, string> = { municipality: "municipalities", prefecture: "prefectures" };
+export const LEVEL_NAME: Record<ArticleLevel, string> = { municipality: "市区町村", prefecture: "都道府県", small_area: "町丁・字等" };
 
 export class ArticleDataError extends Error {}
 
@@ -24,11 +28,19 @@ export function indicator(id: string): Indicator | null {
   return loadIndicators().find((i) => i.id === id) ?? fail(`指標 ${id} がありません`);
 }
 
-/** 指標・時点・粒度の値の行（市区町村は地図にある市区町村だけ）。ないときは空 */
+/**
+ * 指標・時点・粒度の値の行（市区町村は地図にある市区町村だけ）。ないときは空。
+ * 町丁・字等は都道府県ごとのファイルを全国分読み、値のある行だけを返す（大きいので、とっておかずに読むたびに捨てる）
+ */
 export function rows(id: string, period: string, level: ArticleLevel): ValueRow[] {
+  if (level === "small_area") {
+    const list = loadSmallAreaRows(id, period, loadAreas().prefectures.map((p) => p.code));
+    if (list.length === 0) fail(`${id} の ${period} の町丁・字等の値がありません`);
+    return list;
+  }
   const file = loadValues(id, period, CHUNK[level]);
   if (!file) {
-    fail(`${id} の ${period} の${level === "municipality" ? "市区町村" : "都道府県"}の値がありません`);
+    fail(`${id} の ${period} の${LEVEL_NAME[level]}の値がありません`);
     return [];
   }
   if (level === "prefecture") return file.rows;
@@ -55,11 +67,16 @@ export function areaName(entityId: string, withPref = true): string {
 export function value(id: string, period: string, entityId: string): string {
   const ind = indicator(id);
   if (!ind) return "—";
-  const row = entityId.startsWith("area-")
-    ? loadValues(id, period, entityId.slice(5, 7))?.rows.find((r) => r.entity_id === entityId)
-    : rows(id, period, entityId.startsWith("pref-") ? "prefecture" : "municipality").find((r) => r.entity_id === entityId);
+  const row = rowOf(id, period, entityId);
   if (!row || row.value === null) return fail(`${id} の ${period} に ${entityId} の値がありません`) ?? "—";
   return formatValue(row, ind, { inText: true });
+}
+
+/** 地域の行。町丁・字等（area-）は、その都道府県のファイルから */
+function rowOf(id: string, period: string, entityId: string): ValueRow | undefined {
+  return entityId.startsWith("area-")
+    ? loadValues(id, period, entityId.slice(5, 7))?.rows.find((r) => r.entity_id === entityId)
+    : rows(id, period, entityId.startsWith("pref-") ? "prefecture" : "municipality").find((r) => r.entity_id === entityId);
 }
 
 /**
@@ -131,9 +148,9 @@ export function rankOf(id: string, period: string, entityId: string): string {
   return `${formatNumber(list.length, 0)}${level === "prefecture" ? "都道府県" : "市区町村"}中${formatNumber(r.rank, 0)}位`;
 }
 
-/** 地域の値そのもの（本文で単位を変えて書くとき。例: 百万円 → 億円）。値がないときは実データなら止める */
+/** 地域の値そのもの（本文で単位を変えて書くとき。例: 百万円 → 億円）。値がないときは実データなら止める。町丁・字等（area-）も使える */
 export function raw(id: string, period: string, entityId: string): number | null {
-  const row = rows(id, period, entityId.startsWith("pref-") ? "prefecture" : "municipality").find((r) => r.entity_id === entityId);
+  const row = rowOf(id, period, entityId);
   if (!row || row.value === null) return fail(`${id} の ${period} に ${entityId} の値がありません`);
   return row.value;
 }
