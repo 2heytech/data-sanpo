@@ -96,7 +96,7 @@ export function renderFurusatoItems(ul: HTMLElement, items: FurusatoItem[], trac
     const a = document.createElement("a");
     a.href = it.href;
     a.target = "_blank";
-    a.rel = "sponsored noopener";
+    a.rel = "sponsored nofollow noopener";
     if (trackText) a.dataset.trackText = trackText;
     if (it.image) {
       const im = document.createElement("img");

@@ -59,7 +59,7 @@ describe("furusatoLink", () => {
   });
   it("別タブ・sponsored で開き、「広告」を付け、GA には地域の名前を送らない印を付ける", () => {
     const html = furusatoLinkHtml({ href: "https://hb.afl.rakuten.co.jp/x?a=1&b=2", title: "A<B", pref: "宮崎県", name: "都城市" });
-    expect(html).toContain('target="_blank" rel="sponsored noopener"');
+    expect(html).toContain('target="_blank" rel="sponsored nofollow noopener"');
     expect(html).toContain('href="https://hb.afl.rakuten.co.jp/x?a=1&amp;b=2"');
     expect(html).toContain('<div class="detail-furusato" data-furusato-kind="map">');
     expect(html).toContain('data-track-text="地図の地域の情報"');

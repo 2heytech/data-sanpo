@@ -88,7 +88,7 @@ export function furusatoLink(affiliateId: string, o: {
  */
 export function furusatoLinkHtml(link: FurusatoLink): string {
   return `<div class="detail-furusato" data-furusato-kind="map">`
-    + `<a class="df-head" href="${esc(link.href)}" target="_blank" rel="sponsored noopener" data-track-text="地図の地域の情報">`
+    + `<a class="df-head" href="${esc(link.href)}" target="_blank" rel="sponsored nofollow noopener" data-track-text="地図の地域の情報">`
     + `<svg class="icon df-icon" viewBox="0 0 24 24" aria-hidden="true">${ICON_GIFT}</svg>`
     + `<span><strong>${esc(link.title)}</strong><small><span class="ad-mark">広告</span>楽天ふるさと納税で探す（別のタブ）</small></span>`
     + `${ICON_OUT}</a>`
