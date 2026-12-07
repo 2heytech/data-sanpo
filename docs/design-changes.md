@@ -4009,3 +4009,16 @@
   - 65歳以上の被保険者が50人未満の地域は値を表示しない。
 - なぜ: 2026-12-04 の「直近で使えるようになったデータ」の候補から、ユーザーが選んだ。65歳以上の割合と並べて、介護が必要な人の多さを見られる。
   地域ページの考察（全国順位の文）には使わない（RANK_TEMPLATES に足さない）。
+
+## 267. 楽天ふるさと納税のリンクの rel に nofollow を足し、`rel="sponsored nofollow noopener"` にする — 採用（#189・#252 の `rel="sponsored noopener"` を改める）
+
+- 何を: 楽天ふるさと納税（広告）のリンクすべての rel を `sponsored nofollow noopener` にする。地域ページ・指標ページ・都道府県ページ・寄り道の
+  ボタン（`components/FurusatoLink.astro`）、上位のまちの一覧とボタン（`components/FurusatoPicks.astro`）、ページ最後の帯（`components/FurusatoEnd.astro`）、
+  地図の地域の情報の欄（`map/pageLinks.ts`）、返礼品の例の画像（`lib/rakutenItems.ts`、地図の欄と地域ページで使う）。
+  別タブで開くこと・「広告」の表示・行き先・GA の `furusato_click` は変えない（GA は rel に `sponsored` があるかで見るので、そのまま数える）。
+  ソースのテスト（`test/pageSource.test.ts`）で、`sponsored` の付いたリンクの rel がこの形になっていることを確かめる。
+- なぜ: 運営者の依頼（2026-12-08）。楽天アフィリエイトのクリックが 12/6・12/7 に 77 回ずつあったのに、GA の `furusato_click` は0回で、
+  サイトで人が押したのではなく、リンクを直接開くプログラムによるものと見ている。行儀のよいクローラーにリンクをたどらないよう伝える。
+  `nofollow` はクローラーへのお願いで、守らないプログラムは止められない。
+- 守ること: 楽天のリンクを新しく置くときも `rel="sponsored nofollow noopener"`・別タブ・「広告」の表示にする。楽天 API のクレジット
+  （Supported by Rakuten Developers）は広告のリンクではないので `rel="noopener"` のまま。

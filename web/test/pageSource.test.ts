@@ -7,11 +7,11 @@ import { describe, expect, it } from "vitest";
 // メモは {/* */}（ビルドで消える）か、フロントマターに書く。ビルドの最後にも src/integrations/publicHtml.ts で確かめる
 const SRC = join(__dirname, "../src");
 
-function astroFiles(dir: string): string[] {
+function astroFiles(dir: string, exts = [".astro"]): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
-    if (e.isDirectory()) return astroFiles(p);
-    return e.name.endsWith(".astro") ? [p] : [];
+    if (e.isDirectory()) return astroFiles(p, exts);
+    return exts.some((x) => e.name.endsWith(x)) ? [p] : [];
   });
 }
 
@@ -48,5 +48,19 @@ describe("ページに出るソース", () => {
     for (const f of files) {
       expect(readFileSync(f, "utf-8"), f).not.toContain("2heytech");
     }
+  });
+});
+
+describe("広告のリンク", () => {
+  it("楽天ふるさと納税（広告）のリンクは rel を sponsored nofollow noopener にする（設計変更記録 #267）", () => {
+    // ボタン・上位のまちの一覧・ページ最後の帯・地図の欄・返礼品の画像。後から差し込むリンク（.ts）も見る
+    const found: string[] = [];
+    for (const f of astroFiles(SRC, [".astro", ".ts"])) {
+      for (const m of readFileSync(f, "utf-8").matchAll(/\brel\s*=\s*["'`]([^"'`]*sponsored[^"'`]*)["'`]/g)) {
+        found.push(f);
+        expect(m[1], f).toBe("sponsored nofollow noopener");
+      }
+    }
+    expect(found.length).toBeGreaterThanOrEqual(6);
   });
 });
