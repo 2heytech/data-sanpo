@@ -22,6 +22,6 @@ const { heading, text, href, pref, name, offset = 0 } = Astro.props;
   <aside class="sheet furusato-box furusato-end" data-furusato-kind="page_end" aria-label={`${heading}（広告）`}>
     <p class="fe-text"><strong>{heading}</strong><span class="ad-mark">広告</span><span class="fe-sub">{text}</span></p>
     <FurusatoItems pref={pref} name={name} offset={offset} />
-    <a class="button ext-link" href={href} target="_blank" rel="sponsored noopener">楽天ふるさと納税で見る</a>
+    <a class="button ext-link" href={href} target="_blank" rel="sponsored nofollow noopener">楽天ふるさと納税で見る</a>
   </aside>
 )}

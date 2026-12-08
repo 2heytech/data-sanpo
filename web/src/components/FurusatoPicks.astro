@@ -25,13 +25,13 @@ const show = items.length > 0 || !!button;
     {items.length > 0 && (
       <ul class:list={["furusato-chips", wide && "wide"]}>
         {items.map((it) => (
-          <li><a class="ext-link" href={it.href} target="_blank" rel="sponsored noopener"><span class="r">{it.label}</span><span class="n">{it.name}</span>{it.sub && <span class="s">{it.sub}</span>}</a></li>
+          <li><a class="ext-link" href={it.href} target="_blank" rel="sponsored nofollow noopener"><span class="r">{it.label}</span><span class="n">{it.name}</span>{it.sub && <span class="s">{it.sub}</span>}</a></li>
         ))}
       </ul>
     )}
     {button && (
       <p class="furusato-cta">
-        <a class="button ext-link" href={button.href} target="_blank" rel="sponsored noopener"><span>楽天ふるさと納税で<span class="wide-only">{button.place}</span>返礼品を見る</span></a>
+        <a class="button ext-link" href={button.href} target="_blank" rel="sponsored nofollow noopener"><span>楽天ふるさと納税で<span class="wide-only">{button.place}</span>返礼品を見る</span></a>
       </p>
     )}
   </section>

@@ -4020,3 +4020,16 @@
   - 表に出た町丁目は、その市区町村のページの「この地域が出てくる寄り道」に、町丁目の名前を添えて出す（collectTable の via、#234）。
 - なぜ: 2025年国勢調査の町丁目の人口が5年でどれだけ増えたかを並べる寄り道（2026-12-16 公開）のため。2025年の値は
   2020年の境界と地域コード・名前が合う町丁・字等だけにあるので（#263）、両方の年に値のある町丁・字等だけを比べる。
+
+## 267. 楽天ふるさと納税のリンクの rel に nofollow を足し、`rel="sponsored nofollow noopener"` にする — 採用（#189・#252 の `rel="sponsored noopener"` を改める）
+
+- 何を: 楽天ふるさと納税（広告）のリンクすべての rel を `sponsored nofollow noopener` にする。地域ページ・指標ページ・都道府県ページ・寄り道の
+  ボタン（`components/FurusatoLink.astro`）、上位のまちの一覧とボタン（`components/FurusatoPicks.astro`）、ページ最後の帯（`components/FurusatoEnd.astro`）、
+  地図の地域の情報の欄（`map/pageLinks.ts`）、返礼品の例の画像（`lib/rakutenItems.ts`、地図の欄と地域ページで使う）。
+  別タブで開くこと・「広告」の表示・行き先・GA の `furusato_click` は変えない（GA は rel に `sponsored` があるかで見るので、そのまま数える）。
+  ソースのテスト（`test/pageSource.test.ts`）で、`sponsored` の付いたリンクの rel がこの形になっていることを確かめる。
+- なぜ: 運営者の依頼（2026-12-08）。楽天アフィリエイトのクリックが 12/6・12/7 に 77 回ずつあったのに、GA の `furusato_click` は0回で、
+  サイトで人が押したのではなく、リンクを直接開くプログラムによるものと見ている。行儀のよいクローラーにリンクをたどらないよう伝える。
+  `nofollow` はクローラーへのお願いで、守らないプログラムは止められない。
+- 守ること: 楽天のリンクを新しく置くときも `rel="sponsored nofollow noopener"`・別タブ・「広告」の表示にする。楽天 API のクレジット
+  （Supported by Rakuten Developers）は広告のリンクではないので `rel="noopener"` のまま。
