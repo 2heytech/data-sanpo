@@ -42,7 +42,7 @@ check([SOKA, WARABI, SUMIDA].every((id) => all100.some((r) => r.entity_id === id
 check(saitama[saitama.length - 1]?.entity_id === HIGASHICHICHIBU, "埼玉県で平らな土地の割合が最も低いのが東秩父村ではありません");
 // 茨城県: 平均傾斜は都道府県で最も小さい。埼玉県は4位
 check(rankNumber(SLOPE, P, IBARAKI) === 47 && rankNumber(SLOPE, P, SAITAMA) === 44, "平均傾斜の小さい方の1位が茨城県・4位が埼玉県ではありません");
-// 千葉県: 平均標高も高低差も都道府県で最も小さいのに、平らな土地の割合は3位
+// 千葉県: 平均標高も高低差も都道府県で最も小さく、平らな土地の割合は3位
 check(rankNumber(ELEV, P, CHIBA) === 47 && rankNumber(RANGE, P, CHIBA) === 47, "千葉県の平均標高・高低差が都道府県で最も小さくありません");
 // 平らな土地が少ない県: 高知県は森林の割合が全国1位。市区町村で最も低いのは利島村、2番目は檜原村
 check(rankNumber(FOREST, FP, KOCHI) === 1, "高知県の森林の割合が全国1位ではありません");
@@ -78,11 +78,11 @@ check(lowest[0]?.entity_id === TOSHIMA && lowest[1]?.entity_id === HINOHARA, "�
     どの比べ方をするかで、「日本一平らな県」は埼玉県にも茨城県にもなります。
   </p>
 
-  <h2>千葉県：高い山がないのに3位</h2>
+  <h2>千葉県：標高は日本一低く、平らさは3位</h2>
   <p>
     千葉県は、平均の標高（{value(ELEV, P, CHIBA)}）も、いちばん高い所と低い所の差（{value(RANGE, P, CHIBA)}）も、都道府県で最も小さい県です。
     気象庁によると、千葉県は標高500m以上の土地がない唯一の県で、房総半島の南部には200〜400m級の丘陵が連なっています（気象庁の資料）。
-    高い山はなくても、丘陵の斜面が多いため、平らな土地の割合では3位になっていると考えられます。
+    標高は低くても丘陵には斜面が多いため、平らな土地の割合では埼玉県・茨城県に次ぐ3位になっていると考えられます。
     <ArticleLink slug="elevation">市区町村の平均標高</ArticleLink>
   </p>
 
