@@ -1,0 +1,130 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleCompare from "../components/ArticleCompare.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import { about, check, compareRanking, man, nationalRaw, nationalValue, rankNumber, raw } from "../lib/articleData";
+import { formatNumber } from "../lib/format";
+
+const ID = "population_total";
+const HIGH = "high_rise_household_share";
+const KIDS = "children_0_14_share";
+const P0 = "2020-10-01";
+const P = "2025-10-01";
+const HARUMI = "area-13102038005";
+const WAKABA = "area-12106015003";
+const KACHIDOKI = "area-13102036004";
+const MINOWA = "area-14109053002";
+const NOBORITO = "area-14135601000";
+const OTAKANOMORI = "area-12220065001";
+const SAIJO = "area-34212010301";
+const CHIHAYA = "area-40131031005";
+const KASHII = "area-40131069006";
+const CHUO = "muni-13102";
+
+// 2020年と2025年の両方に値のある町丁・字等を、人口の増えた数の順に（2025年は2020年の境界と地域コード・名前が同じ町丁・字等だけに値がある）
+const all = compareRanking({ id: ID, period: P0 }, { id: ID, period: P }, "small_area", "high", 1e6, [], { by: "difference" });
+const top = all.slice(0, 10);
+const ids = (list: { entity_id: string }[]) => list.map((r) => r.entity_id).join();
+// 書き出し: 1位は晴海五丁目で、5年で1万人を超えた。2位は若葉三丁目、3位は勝どき四丁目
+check(ids(all.slice(0, 3)) === [HARUMI, WAKABA, KACHIDOKI].join(), "人口の増えた数の上位3つが、晴海五丁目・若葉三丁目・勝どき四丁目ではありません");
+const harumi = all[0];
+check((harumi?.to.value ?? 0) >= 10000 && (harumi?.from.value ?? Infinity) < 2000, "晴海五丁目の人口が、2020年は2,000人未満・2025年は1万人以上ではありません");
+// 増えた町丁・字等は全体の2割ほど。1,000人以上増えたところは少ない
+const up = all.filter((r) => r.difference > 0);
+const over1000 = all.filter((r) => r.difference >= 1000);
+check(up.length / all.length >= 0.2 && up.length / all.length < 0.25, "人口の増えた町丁・字等が全体の2割ほどではありません");
+// 上位10はすべて東京都・神奈川県・千葉県・埼玉県。8つは11階建以上の共同住宅に住む世帯が半分を超え、9つは子どもの割合が全国より高い（どちらも登戸のほか）
+check(top.every((r) => ["11", "12", "13", "14"].includes(r.entity_id.slice(5, 7))), "人口の増えた数の上位10に、東京圏の1都3県の外の町丁目があります");
+const tall = top.filter((r) => (raw(HIGH, P, r.entity_id) ?? 0) > 50);
+check(tall.length === 8 && !tall.some((r) => r.entity_id === MINOWA || r.entity_id === NOBORITO),
+  "上位10のうち、11階建以上の共同住宅に住む世帯が半分を超えるのが8つ（箕輪町二丁目・登戸のほか）ではありません");
+const kidsNation = nationalRaw(KIDS, P) ?? Infinity;
+const kidsHigh = top.filter((r) => (raw(KIDS, P, r.entity_id) ?? 0) > kidsNation);
+check(kidsHigh.length === 9 && !kidsHigh.some((r) => r.entity_id === NOBORITO), "上位10のうち、15歳未満の割合が全国より高いのが9つ（登戸のほか）ではありません");
+// 登戸は、2020年にも2万人を超える人が住んでいた人口の多い町
+const noborito = top.find((r) => r.entity_id === NOBORITO);
+check((noborito?.from.value ?? 0) >= 20000, "登戸の2020年の人口が2万人以上ではありません");
+// 表の外の11位はおおたかの森北一丁目。東京圏の外では12〜14位の西条町寺家・千早五丁目・香椎照葉六丁目
+check(all[10]?.entity_id === OTAKANOMORI, "人口の増えた数の11位が、おおたかの森北一丁目ではありません");
+check(ids(all.slice(11, 14)) === [SAIJO, CHIHAYA, KASHII].join(), "人口の増えた数の12〜14位が、西条町寺家・千早五丁目・香椎照葉六丁目ではありません");
+// 中央区は、2025年に生まれた人が亡くなった人を最も多く上回ったまち
+check(rankNumber("juki_natural_change", "2025-01-01", CHUO) === 1, "中央区の自然増減が全国1位ではありません");
+const people = (n: number | null | undefined) => `${formatNumber(n ?? Number.NaN, 0)}人`;
+---
+<Article slug="town-population-growth-2025">
+  <p>
+    2025年国勢調査で、5年間に人口が最も増えた町丁目は、東京都中央区の晴海五丁目でした。
+    2020年の{people(harumi?.from.value)}から2025年は{people(harumi?.to.value)}になり、{man(harumi?.difference ?? null)}人増えています。
+    2位は千葉市美浜区の若葉三丁目、3位は中央区の勝どき四丁目です。
+  </p>
+  <p>
+    町丁目（町丁・字等）は、国勢調査で人口を数えるいちばん小さな区域で、「〇〇一丁目」や大字などにあたります。
+    2020年と2025年の両方に値のある{about(all.length, 10000)}の町丁目のうち、人口が増えたのは{man(up.length)}で、全体の2割ほどです。
+    1,000人以上増えた町丁目は{formatNumber(over1000.length, 0)}しかありません。
+  </p>
+  <ArticleCompare from={{ id: ID, period: P0, label: "2020年" }} to={{ id: ID, period: P, label: "2025年" }} level="small_area" as="points" n={10}
+    expect={[HARUMI, WAKABA, KACHIDOKI, NOBORITO]} caption="人口が増えた町丁目（2020年→2025年）" />
+
+  <h2>晴海五丁目：選手村の跡が街になった</h2>
+  <p>
+    晴海五丁目には、東京2020大会の選手村の跡地につくられた「晴海フラッグ」があります。
+    選手村として使った建物を住宅に改修し、超高層の住宅棟も新しく建てた街で、2024年1月から入居が始まり、2025年9月にはタワー棟の入居も始まりました（東京都の資料）。
+    2025年の国勢調査は10月1日の人口なので、タワー棟に移り住んだ人も数えられていると考えられます。
+  </p>
+  <p>
+    3位の勝どき四丁目も同じ中央区です。
+    中央区は、2025年に生まれた人が亡くなった人を最も多く上回ったまちでもあります。
+    <ArticleLink slug="natural-change-2025">生まれる人が亡くなる人より多いまち</ArticleLink>
+  </p>
+
+  <h2>若葉三丁目：幕張新都心に小学校ができた</h2>
+  <p>
+    若葉三丁目は、幕張新都心の住宅地区「幕張ベイパーク」のある町丁目です。
+    千葉市によると、幕張ベイパークを中心とする幕張新都心若葉住宅地区では、約1万人が暮らす、住宅約4,500戸のまちづくりが進んでいます。
+    子どもが増えたことから、2026年4月には市立の幕張若葉小学校が開校しました。市立の小学校ができたのは20年ぶりです（千葉市の資料）。
+  </p>
+
+  <h2>上位10は、すべて東京都と近くの3県</h2>
+  <p>
+    上位10の町丁目は、すべて東京都・神奈川県・千葉県・埼玉県にあります。
+    10のうち8つは、2025年に11階建て以上の共同住宅に住む世帯が半分を超えていて、大きなマンションができたところに人が移り住んだと考えられます。
+    15歳未満の子どもの割合も、10のうち9つで全国（{nationalValue(KIDS, P)}）を上回っていて、子育て世帯の多い町丁目のようです。
+  </p>
+  <p>
+    5位の川崎市多摩区の登戸は、2020年にも{man(noborito?.from.value ?? null)}人が住んでいた人口の多い町で、5年間の増加率は{formatNumber(noborito ? (noborito.difference / (noborito.from.value as number)) * 100 : Number.NaN, 1)}%です。
+    もともと人口の多い区域では、増えた割合がほかより小さくても、増えた数は大きくなります。
+  </p>
+  <p>
+    表の外では、11位に千葉県流山市のおおたかの森北一丁目が入ります。
+    東京圏の外で人口が最も増えたのは、12位の広島県東広島市の西条町寺家で、福岡市東区の千早五丁目と香椎照葉六丁目が13位・14位に入ります。
+    <ArticleLink slug="population-growth-2010-2025">流山市のように、人口が増え続けるまち</ArticleLink>
+  </p>
+
+  <h2>人口が最も増えた町丁目は、選手村の跡の晴海五丁目</h2>
+  <p>
+    5年間に人口が最も増えた町丁目は、選手村の跡地に晴海フラッグができた中央区の晴海五丁目でした。
+    上位には、大きなマンションができた東京都や近くの県の町丁目が入り、子どもの割合も高くなっています。
+    地図では、2025年の町丁目ごとの人口や、5年間の人口増加率を見られます。自分の住む町丁目も確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${HARUMI}&l=small_area`}>町丁目の人口を地図で見る</a>
+    <a class="button secondary" href={`/map/?i=population_change_rate&p=${P}&a=${HARUMI}&l=small_area`}>町丁目の人口増加率を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>
+      2025年の町丁目の境界はまだ公表されていないため、2020年の境界と地域コード・名前が同じ町丁目だけを比べています。
+      住居表示が変わるなどして区域が変わった町丁目は値がなく、表に入りません。
+    </li>
+    <li>町丁目の広さはまちまちで、大字のように広い区域は人口も多くなります。</li>
+    <li>
+      人口の少ない町丁目では、数人の違いで増加率が大きく変わります。
+      <ArticleLink slug="reading-public-data">公開データを読むときの注意</ArticleLink>
+    </li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>
