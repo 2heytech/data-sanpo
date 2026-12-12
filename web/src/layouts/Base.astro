@@ -2,7 +2,6 @@
 import { ICON_INDICATOR, ICON_MUNICIPALITY, ICON_PREFECTURE } from "../lib/navIcons";
 import FeedbackLink from "../components/FeedbackLink.astro";
 import { CF_WEB_ANALYTICS_TOKEN, GA_MEASUREMENT_ID } from "../lib/analytics";
-import { ADSENSE_CLIENT, adsenseOnPage } from "../lib/ads";
 import { RELEASE, loadAreas } from "../lib/data";
 import { ALLOW_INDEXING } from "../lib/indexing";
 import "../styles/global.css";
@@ -241,12 +240,6 @@ const websiteLd = Astro.url.pathname === "/" && Astro.site
           else addEventListener("load", gaLater, { once: true });
         }
       </script>
-    )}
-    {/* Google AdSense のコード（設計変更記録 #262）。審査とサイトの確認のため、ページの HTML にそのまま置く（async なので表示は待たせない）。
-        地図のページには置かない（地図の上に広告を出さない。自動広告も出ないようにする）。広告の枠は承認の後に別に置く */}
-    {adsenseOnPage(ADSENSE_CLIENT, Astro.url.pathname) && (
-      <script is:inline async src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE_CLIENT}`}
-        crossorigin="anonymous"></script>
     )}
   </head>
   <body class={wide ? "wide" : ""}>
