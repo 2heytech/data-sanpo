@@ -2,11 +2,9 @@
 // 利用規約とプライバシー。「このサイトについて」のページの中に表示する（docs/design-changes.md #47）。
 import { RAKUTEN_AFFILIATE_ID, RAKUTEN_API } from "../lib/rakuten";
 import { CF_WEB_ANALYTICS_TOKEN, GA_MEASUREMENT_ID } from "../lib/analytics";
-import { ADSENSE_CLIENT } from "../lib/ads";
-// Cookie を使うもの（Google アナリティクス #255・Google AdSense #262）を、広告の項目の終わりにまとめて書く
-const cookieUsers = [GA_MEASUREMENT_ID && "上のアクセス解析（Google アナリティクス）", ADSENSE_CLIENT && "Google AdSense の広告"].filter(Boolean);
-const cookieNote = cookieUsers.length
-  ? `本サイトのページで Cookie を使うのは、${cookieUsers.join("と、")}だけです。`
+// Google アナリティクス（#255）を使う版では、Cookie を使うのはそれだけであることを、広告の項目にも書く
+const cookieNote = GA_MEASUREMENT_ID
+  ? "本サイトが Cookie を使うのは、上のアクセス解析（Google アナリティクス）だけです。"
   : "本サイト自体は、Cookie を使った利用者の識別や追跡はしていません。";
 ---
   <p>この規約は、データさんぽ（以下「本サイト」）の利用について定めるものです。本サイトを利用した時点で、この規約に同意したものとみなします。</p>
@@ -68,22 +66,6 @@ const cookieNote = cookieUsers.length
     IP アドレスなど利用者を識別できる情報は記録しません。
   </p>
   <h4 id="ads">広告</h4>
-  {ADSENSE_CLIENT && (
-    <>
-      <p>
-        本サイトは、運営費をまかなうため、第三者配信の広告サービス「Google AdSense」を利用しています。
-        Google などの第三者配信事業者は、Cookie を使って、利用者が本サイトや他のサイトに過去にアクセスした情報に基づき広告を配信します。
-        Google は広告 Cookie を使うことで、利用者が本サイトや他のサイトにアクセスした際の情報に基づいて、Google やそのパートナーが適切な広告を表示できるようにしています。
-      </p>
-      <ul>
-        <li>パーソナライズ広告（興味・関心に合わせた広告）は、<a href="https://adssettings.google.com/">Google の広告設定</a>で無効にできます。</li>
-        <li>第三者配信事業者の Cookie によるパーソナライズ広告は、<a href="https://optout.aboutads.info/">aboutads.info</a> で無効にできます。</li>
-        <li>Google による情報の使い方は、<a href="https://policies.google.com/technologies/partner-sites?hl=ja">Google のサービスを使用するサイトやアプリから収集した情報の Google による使用</a>をご覧ください。</li>
-        <li>広告の位置には「広告」と表示します。地図のページには広告を出しません。</li>
-      </ul>
-      {!RAKUTEN_AFFILIATE_ID && <p>{cookieNote}</p>}
-    </>
-  )}
   {RAKUTEN_AFFILIATE_ID ? (
     <>
       <p>
@@ -99,7 +81,7 @@ const cookieNote = cookieUsers.length
         {cookieNote}
       </p>
     </>
-  ) : !ADSENSE_CLIENT && (
+  ) : (
     <p>広告は掲載していません。{cookieNote}</p>
   )}
 
@@ -114,13 +96,6 @@ const cookieNote = cookieUsers.length
           <td>表示した地図の範囲・縮尺（地図画像の URL）、IP アドレス、ブラウザの種類、参照元</td>
           <td>地図ページの背景地図の配信（<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイルについて</a>）</td>
         </tr>
-        {ADSENSE_CLIENT && (
-          <tr>
-            <td>Google LLC（Google AdSense）</td>
-            <td>閲覧したページの URL、参照元、IP アドレス、ブラウザ・端末の種類、Cookie などの識別子、閲覧日時（地図のページを除く）</td>
-            <td>広告の配信・表示回数とクリックの計測・不正な広告操作の防止（<a href="https://policies.google.com/privacy?hl=ja">プライバシーポリシー</a>。<a href="https://adssettings.google.com/">広告設定</a>）</td>
-          </tr>
-        )}
         {RAKUTEN_API && (
           <tr>
             <td>楽天グループ株式会社（楽天ウェブサービス・楽天市場の商品画像）</td>
@@ -149,4 +124,4 @@ const cookieNote = cookieUsers.length
   <h3 id="changes">4. 規約の変更</h3>
   <p>この規約は、必要に応じて変更することがあります。変更後の規約は、このページに掲載した時点から適用します。</p>
 
-  <p class="muted">2026年10月3日 制定・2026年11月4日 改定（広告と外部送信の項目）{GA_MEASUREMENT_ID && "・2026年11月25日 改定（アクセス解析と外部送信の項目）"}{ADSENSE_CLIENT && "・2026年12月4日 改定（広告と外部送信の項目）"}</p>
+  <p class="muted">2026年10月3日 制定・2026年11月4日 改定（広告と外部送信の項目）{GA_MEASUREMENT_ID && "・2026年11月25日 改定（アクセス解析と外部送信の項目）"}・2026年12月4日 改定（広告と外部送信の項目）・2026年12月12日 改定（広告と外部送信の項目）</p>
