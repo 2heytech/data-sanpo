@@ -1,0 +1,178 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleCompare from "../components/ArticleCompare.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import { about, check, compareRanking, man, nationalValue, parts, raw, rows, value } from "../lib/articleData";
+import { formatNumber } from "../lib/format";
+
+const ID = "aged_65_plus_share";
+const POP = "population_total";
+const JUKI = "juki_population";
+const P0 = "2020-10-01";
+const P = "2025-10-01";
+const KITAYAMA = "muni-30427";
+const OSHIKA = "muni-20417";
+const OSHAMAMBE = "muni-01347";
+const NANIWA = "muni-27111";
+const NAKAMURA = "muni-23105";
+const OSAKA = "pref-27";
+const TOKYO = "pref-13";
+// 渡島・檜山地方の18市町（函館市・北斗市と、渡島・檜山の町）
+const DONAN = ["muni-01202", "muni-01236", "muni-01331", "muni-01332", "muni-01333", "muni-01334", "muni-01337", "muni-01343", "muni-01345",
+  "muni-01346", "muni-01347", "muni-01361", "muni-01362", "muni-01363", "muni-01364", "muni-01367", "muni-01370", "muni-01371"];
+
+type Row = ReturnType<typeof compareRanking>[number];
+const num = (r: { numerator?: number } | undefined) => r?.numerator ?? Number.NaN;
+const den = (r: { denominator?: number } | undefined) => r?.denominator ?? Number.NaN;
+// 65歳以上の人の数・人口・65歳未満の人の数（2020年・2025年）
+const elderDown = (r: Row) => num(r.to) < num(r.from);
+const popUp = (r: Row) => den(r.to) > den(r.from);
+const under65 = (r: Row | undefined, at: "from" | "to") => (r ? den(r[at]) - num(r[at]) : Number.NaN);
+
+// 2020年と2025年の両方に値のある市区町村を、65歳以上の割合の下がり方（ポイント）の大きい順に
+const all = compareRanking({ id: ID, period: P0 }, { id: ID, period: P }, "municipality", "low", 5000, [], { by: "difference" });
+const down = all.filter((r) => r.difference < 0);
+// 書き出し: 下がったのは182。最も下がったのは北山村。都道府県で下がったのは大阪府だけ
+check(down.length === 182, "65歳以上の割合が2020年より下がった市区町村が182ではありません");
+check(all[0]?.entity_id === KITAYAMA, "65歳以上の割合の下がり方の1位が北山村ではありません");
+const prefs = compareRanking({ id: ID, period: P0 }, { id: ID, period: P }, "prefecture", "low", 47, [], { by: "difference" });
+const prefDown = prefs.filter((r) => r.difference < 0);
+check(prefDown.length === 1 && prefDown[0].entity_id === OSAKA, "65歳以上の割合が下がった都道府県が大阪府だけではありません");
+// 下がり方は2通り: 65歳以上の人が減ったまちが多く、人口が増えたまちもある
+const elderDownList = down.filter(elderDown);
+const popUpList = down.filter(popUp);
+check(elderDownList.length > down.length / 2 && popUpList.length > 0 && popUpList.length < elderDownList.length,
+  "下がった市区町村のうち、65歳以上の人が減ったまちが半分を超え、人口が増えたまちより多い、という前提と合いません");
+
+// 北山村: 65歳以上の人が減り、65歳未満の人はほとんど変わらない
+const kitayama = all[0];
+check(elderDown(kitayama) && Math.abs(under65(kitayama, "to") - under65(kitayama, "from")) <= 5, "北山村の65歳以上の人が減り、65歳未満の人がほぼ同じ、ではありません");
+// 長万部町: 人口5,000人以上で最も下がった。人口は増え、65歳以上の人は減った。渡島・檜山の18市町で人口が増えたのは長万部町だけ
+const pop = new Map(rows(POP, P, "municipality").map((r) => [r.entity_id, r.value ?? 0]));
+const oshamambe = all.find((r) => r.entity_id === OSHAMAMBE);
+check(all.filter((r) => (pop.get(r.entity_id) ?? 0) >= 5000)[0]?.entity_id === OSHAMAMBE, "人口5,000人以上で下がり方の1位が長万部町ではありません");
+check(!!oshamambe && popUp(oshamambe) && elderDown(oshamambe), "長万部町の人口が増え、65歳以上の人が減った、ではありません");
+check(DONAN.filter((id) => (raw(POP, P, id) ?? 0) > (raw(POP, P0, id) ?? Infinity)).join() === OSHAMAMBE, "渡島・檜山の18市町で人口が増えたのが長万部町だけではありません");
+// 住民票の人口（住民基本台帳）は減り続け、国勢調査の人口と700人ほど違う
+const juki21 = raw(JUKI, "2021-01-01", OSHAMAMBE);
+const juki26 = raw(JUKI, "2026-01-01", OSHAMAMBE);
+const gap = den(oshamambe?.to) - (juki26 ?? Number.NaN);
+check((juki26 ?? Infinity) < (juki21 ?? 0) && gap >= 650 && gap < 750, "長万部町の住民票の人口が減り、国勢調査との差が700人ほど、ではありません");
+
+// 大阪府: 65歳以上の人が減った。大阪市は人口が増え、65歳以上の人が減って、31区のうち22区で割合が下がった
+const osaka = prefs.find((r) => r.entity_id === OSAKA);
+check(!!osaka && elderDown(osaka), "大阪府の65歳以上の人が減っていません");
+const osakaWards = all.filter((r) => r.entity_id.startsWith("muni-271"));
+const osakaDown = osakaWards.filter((r) => r.difference < 0);
+check(osakaWards.length === 31 && osakaDown.length === 22, "大阪市の31区のうち22区で下がった、ではありません");
+const sum = (list: Row[], f: (r: Row) => number) => list.reduce((s, r) => s + f(r), 0);
+const cityRate = (at: "from" | "to") => (sum(osakaWards, (r) => num(r[at])) / sum(osakaWards, (r) => den(r[at]))) * 100;
+const cityPop = (at: "from" | "to") => sum(osakaWards, (r) => den(r[at]));
+const cityElder = (at: "from" | "to") => sum(osakaWards, (r) => num(r[at]));
+check(cityRate("to") < cityRate("from") && cityPop("to") > cityPop("from") && cityElder("to") < cityElder("from"),
+  "大阪市全体で、人口が増え、65歳以上の人が減って割合が下がった、ではありません");
+// 浪速区は表の9位で、人口が1割以上増えた
+const naniwa = all.find((r) => r.entity_id === NANIWA);
+check(!!naniwa && all.indexOf(naniwa) < 10 && den(naniwa.to) / den(naniwa.from) > 1.1, "浪速区が表に入り、人口が1割以上増えた、ではありません");
+// 東京都: 23区のうち16区で下がったが、都全体ではわずかに上がった（65歳以上の人は増えた）
+const tokyoWards = all.filter((r) => r.entity_id.startsWith("muni-131"));
+const tokyo = prefs.find((r) => r.entity_id === TOKYO);
+check(tokyoWards.length === 23 && tokyoWards.filter((r) => r.difference < 0).length === 16, "東京都の23区のうち16区で下がった、ではありません");
+check(!!tokyo && tokyo.difference > 0 && tokyo.difference < 0.1 && !elderDown(tokyo), "東京都の割合がわずかに上がり、65歳以上の人が増えた、ではありません");
+// 人口10万人以上で最も下がったのは名古屋市中村区
+check(all.filter((r) => (pop.get(r.entity_id) ?? 0) >= 100000)[0]?.entity_id === NAKAMURA, "人口10万人以上で下がり方の1位が名古屋市中村区ではありません");
+
+// 結び: 65歳以上の人の数が減った市区町村は6割を超え、都道府県では24。全国では65歳以上の人は増えた
+const elderDownAll = all.filter(elderDown);
+check(elderDownAll.length / all.length > 0.6 && elderDownAll.length / all.length < 0.65, "65歳以上の人が減った市区町村が6割を超える、ではありません");
+const prefElderDown = prefs.filter(elderDown);
+check(prefElderDown.length === 24, "65歳以上の人が減った都道府県が24ではありません");
+const nation = (at: "from" | "to") => sum(prefs, (r) => num(r[at]));
+check(nation("to") > nation("from"), "全国の65歳以上の人が増えていません");
+const pt = (d: number | undefined) => `${formatNumber(Math.abs(d ?? Number.NaN), 1)}ポイント`;
+const pct = (v: number) => `${formatNumber(v, 1)}%`;
+---
+<Article slug="aging-rate-decline-2025">
+  <p>
+    65歳以上の人の割合（高齢化率）が2020年より下がった市区町村は、全国で{formatNumber(down.length, 0)}でした（2025年国勢調査）。
+    最も下がったのは和歌山県の北山村で、{value(ID, P0, KITAYAMA)}から{value(ID, P, KITAYAMA)}になりました。
+    都道府県で下がったのは、大阪府だけです。
+  </p>
+  <p>
+    65歳以上の割合は、人口のうち65歳以上の人が何%かを表したものです。
+    全国では{nationalValue(ID, P0)}から{nationalValue(ID, P)}に上がりました。
+    2020年と2025年の両方に値のある{formatNumber(all.length, 0)}市区町村のうち、下がったのは1割に満たない{formatNumber(down.length, 0)}です。
+  </p>
+  <ArticleCompare from={{ id: ID, period: P0, label: "2020年" }} to={{ id: ID, period: P, label: "2025年" }} level="municipality" as="points" order="low" n={10}
+    expect={[KITAYAMA, OSHIKA, OSHAMAMBE, NANIWA]} caption="65歳以上の割合が下がった市区町村（2020年→2025年）" />
+
+  <h2>下がり方は2通り</h2>
+  <p>
+    65歳以上の割合が下がるのは、65歳以上の人が減るか、65歳未満の人がそれより速く増えるときです。
+    下がった{formatNumber(down.length, 0)}市区町村のうち{formatNumber(elderDownList.length, 0)}は、65歳以上の人そのものが減ったまちでした。
+    一方で{formatNumber(popUpList.length, 0)}は人口が増えたまちで、65歳未満の人が増えて割合が下がっています（両方に当てはまるまちもあります）。
+  </p>
+
+  <h2>北山村：高齢の人が減って、割合が下がった</h2>
+  <p>
+    北山村は、人口{man(den(kitayama?.to))}人の村です。
+    65歳以上の人は{man(num(kitayama?.from))}人から{man(num(kitayama?.to))}人に減りましたが、65歳未満の人は{man(under65(kitayama, "from"))}人から{man(under65(kitayama, "to"))}人とほとんど変わっていません。
+    そのため、割合が{pt(kitayama?.difference)}下がりました。
+    2位の長野県大鹿村など、表に並ぶ小さな村の多くも、65歳以上の人が減って割合が下がっています。
+    <ArticleLink slug="children-share-rise">子どもの割合が上がった北山村の様子</ArticleLink>
+  </p>
+
+  <h2>長万部町：人口が増え、高齢の人は減った</h2>
+  <p>
+    人口が5,000人を超えるまちで最も大きく下がったのは、3位の北海道長万部町です（{value(ID, P0, OSHAMAMBE)}→{value(ID, P, OSHAMAMBE)}）。
+    人口は{man(den(oshamambe?.from))}人から{man(den(oshamambe?.to))}人に増え、渡島・檜山地方の18市町で人口が増えたのは長万部町だけでした。
+    65歳以上の人が{man(num(oshamambe?.from))}人から{man(num(oshamambe?.to))}人に減る一方で、65歳未満の人が{man(under65(oshamambe, "to") - under65(oshamambe, "from"))}人増えています。
+  </p>
+  <p>
+    ただ、住民票の上の人口（住民基本台帳）は、2021年1月の{man(juki21)}人から2026年1月の{man(juki26)}人へ減り続けていて、国勢調査の人口とは{about(gap, 100)}人の差があります。
+    国勢調査は、住民票の有無にかかわらず、ふだん住んでいる場所で人を数えます。
+    住民票を移さずに町で暮らす人が増えたことが、65歳未満の人の増え方に表れていると考えられます。
+  </p>
+
+  <h2>大阪府だけ下がった：大阪市の22区で下がる</h2>
+  <p>
+    大阪府では、65歳以上の人が{man(num(osaka?.from))}人から{man(num(osaka?.to))}人に減り、割合は{value(ID, P0, OSAKA)}から{value(ID, P, OSAKA)}に下がりました。
+    大阪市では31区のうち22区で下がり、市全体でも{pct(cityRate("from"))}から{pct(cityRate("to"))}になっています。
+    市の人口は{about(cityPop("from"))}人から{about(cityPop("to"))}人に増え、65歳以上の人は{about(cityElder("from"))}人から{about(cityElder("to"))}人に減りました。
+  </p>
+  <p>
+    9位の浪速区は、人口が{man(den(naniwa?.from))}人から{man(den(naniwa?.to))}人へ1割以上増え、割合は{value(ID, P0, NANIWA)}から{value(ID, P, NANIWA)}に下がっています。
+    人口10万人を超える市区町村では、名古屋市中村区が{value(ID, P0, NAKAMURA)}から{value(ID, P, NAKAMURA)}へ、最も大きく下がりました。
+    <ArticleLink slug="in-migration-rate">浪速区が区で2位に入る、転入率のランキング</ArticleLink>
+  </p>
+  <p>
+    東京都も、23区のうち16区で割合が下がりました。
+    ただ、都全体では65歳以上の人が増え、割合は{value(ID, P, TOKYO)}と、2020年からほとんど変わっていません。
+  </p>
+
+  <h2>高齢の人の数は、6割のまちで減り始めた</h2>
+  <p>
+    65歳以上の割合が下がった市区町村は{formatNumber(down.length, 0)}で、多くは高齢の人が減った小さな村と、65歳未満の人が増えた大阪市・東京の区などです。
+    実は、65歳以上の人の数そのものが2020年より減った市区町村は{formatNumber(elderDownAll.length, 0)}あり、全体の6割を超えます。都道府県では{formatNumber(prefElderDown.length, 0)}です。
+    それでも割合が上がったのは、65歳未満の人がそれ以上に減ったためです。全国の65歳以上の人は{about(nation("from"))}人から{about(nation("to"))}人と、わずかに増えました。
+    地図では、全国の市区町村や町丁目ごとに、65歳以上の割合を見られます。自分のまちも確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${KITAYAMA}&l=municipality`}>65歳以上の割合を地図で見る</a>
+    <a class="button secondary" href={`/map/?i=population_change_rate&p=${P}&a=${OSHAMAMBE}&l=municipality`}>人口増加率を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>2020年と2025年の国勢調査の値です。年齢が分からない人の年齢を補った、総務省統計局の「不詳補完値」で計算しています。</li>
+    <li>割合は人口全体に対するものです。65歳以上の人が増えても、65歳未満の人がそれ以上に増えると割合は下がります。</li>
+    <li>
+      人口の少ない市区町村では、数人の違いで割合が大きく変わります。
+      <ArticleLink slug="reading-public-data">公開データを読むときの注意</ArticleLink>
+    </li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

@@ -2,6 +2,7 @@
 // 寄り道の中の「2つの値を比べる」表。前の時点・後の時点の値と倍率（後÷前）を並べる。時点ごとに指標が違ってもよい。
 // as="share" では、2つの指標の割合（例: 宿泊業で働く人÷働く人）を % で並べる。
 // as="points" では、割合の指標の2つの時点の差（後−前、何ポイント増えたか）の順に並べる（#251）。
+// as="rate" では、倍率の順に並べ、増減率（後÷前−1、%）で書く（数の指標の増え方。#269）。
 // 値は公開データから出し、本文で挙げた地域（expect）が表に入るかを確かめる（ArticleRanking と同じ）。
 // level="small_area" では全国の町丁・字等を並べ、名前から地図のその町丁目へつなぐ（町丁目のページはないため。#266）
 import { areaName, compareRanking, indicator, LEVEL_NAME, type ArticleLevel } from "../lib/articleData";
@@ -18,8 +19,8 @@ interface Props {
   n?: number;
   expect?: string[];
   caption: string;
-  /** times: 倍率（後÷前）、share: 割合（%）、points: 差（後−前。% の指標でポイント） */
-  as?: "times" | "share" | "points";
+  /** times: 倍率（後÷前）、share: 割合（%）、points: 差（後−前。% の指標でポイント）、rate: 増減率（後÷前−1、%） */
+  as?: "times" | "share" | "points" | "rate";
   /** from の値がこれ未満の地域は除く */
   minFrom?: number;
 }
@@ -43,19 +44,21 @@ const place = (id: string) => {
 // 町丁・字等は、その町丁目のある市区町村のページに、町丁目の名前を添えて出す
 collectTable(Astro.locals, caption, list.map((r) => ({ id: muniOf(r.entity_id), rank: r.rank, ...(level === "small_area" ? { via: areaName(r.entity_id) } : {}) })));
 const countUnit = ["人", "世帯"].includes(toInd?.unit ?? "");
-const ratioLabel = as === "share" ? "割合" : as === "points" ? (countUnit ? "増えた数" : "増えた差") : "倍率";
+// 小さい順（下がった順）に並べるときは「増えた」と書かない
+const ratioLabel = as === "share" ? "割合" : as === "points" ? (order === "low" ? "差" : countUnit ? "増えた数" : "増えた差") : as === "rate" ? "増減率" : "倍率";
 // 差の列は数だけを書き、単位（% の指標はポイント）は表の下の説明に書く（スマホの狭い列で折り返さないように）。
 // 値の列が3つあるので、地域の名前の列が細くなりすぎないように値の列を狭める。スマホでは列の幅を中身に合わせ（数は折り返さない）、
 // 都道府県名を（）なしで名前の下に書く（下の style）
 const pointsUnit = toInd?.unit === "%" ? "ポイント" : (toInd?.unit ?? "");
-const formulaNote = as === "points" && pointsUnit ? `、${pointsUnit}` : "";
-const formula = as === "points" ? `${to.label}−${from.label}` : `${to.label}÷${from.label}`;
+const formulaNote = as === "points" && pointsUnit ? `、${pointsUnit}` : as === "rate" ? "、%" : "";
+const formula = as === "points" ? `${to.label}−${from.label}` : as === "rate" ? `${to.label}÷${from.label}−1` : `${to.label}÷${from.label}`;
 // 町丁・字等の地図は全国を一度に出さないので、1位の町丁目を開く
 const mapArea = level === "small_area" && list[0] ? `&a=${list[0].entity_id}` : "";
 const digits = toInd?.digits ?? 1;
 const pointsText = (d: number) => `${d > 0 ? "+" : ""}${formatNumber(d, digits)}`;
+const rateText = (ratio: number) => `${ratio > 1 ? "+" : ""}${formatNumber((ratio - 1) * 100, 1)}%`;
 const ratioText = (r: (typeof list)[number]) => (as === "share" ? `${formatNumber(r.ratio * 100, 1)}%`
-  : as === "points" ? pointsText(r.difference) : `${formatNumber(r.ratio, 2)}倍`);
+  : as === "points" ? pointsText(r.difference) : as === "rate" ? rateText(r.ratio) : `${formatNumber(r.ratio, 2)}倍`);
 ---
 {fromInd && toInd && list.length > 0 && (
   <figure class="article-ranking">
