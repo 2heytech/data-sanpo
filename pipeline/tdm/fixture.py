@@ -1678,6 +1678,8 @@ TAX_COLLECTION_HEAD = ["決算年度", "業務コード", "団体コード ", "�
                        "004:調定済額・3列のうち標準税率超過調定額", "005:調定済額・3列のうち徴収猶予に係る調定済額",
                        "006:収入済額・現年課税分", "007:収入済額・滞納繰越分", "008:収入済額・合計",
                        "009:収入済額・8列のうち標準税率超過収入済額", "010:（参考）不納欠損額"]
+TAX_COLLECTION_EXCEL_HEAD = ["決算年度", "業務コード", "表番号", "行番号", "団体コード", "団体名", "団体区分", "特定被災団体",
+                             "管轄団体コード"] + [f"列{i:03d}" for i in range(1, 11)]
 
 
 def tax_collection_value(year: int, code: str) -> int:
@@ -1702,11 +1704,19 @@ def _write_tax_collection(directory: Path) -> dict[str, Path]:
             rows.append([str(year), "61", code6, pref, name, kind, "06", "市町村税の徴収実績", "28", "事業所税"] + ["9"] * 10)
         rows.insert(4, TAX_COLLECTION_HEAD)   # 途中に列名の行が挟まる
         if year >= 2025:
-            # Excel（題名の行のあとに列名。数値のセルは数値。2つのシートに分かれ、2つ目にも列名の行がある）
+            # Excel（2025年度決算から）。行名称・県名・表名称の列がなく、値の列名は「列001」〜。題名の行のあとに列名。
+            # 数値のセルは数値。2つのシートに分かれ、2つ目にも列名の行がある
             from .xlsx import write_sheets
-            cells = [[float(c) if c.isdigit() else c for c in r] for r in rows]
+
+            def excel_row(r):
+                if r is TAX_COLLECTION_HEAD:
+                    return TAX_COLLECTION_EXCEL_HEAD
+                r = [r[0], r[1], r[6], r[8], r[2], r[4], r[5], "", ""] + r[10:]
+                return [float(c) if c.isdigit() else c for c in r]
+            cells = [excel_row(r) for r in rows]
             path = d / f"tax_collection_{year}.xlsx"
-            write_sheets(path, {"表6_1": [["市町村税の徴収実績"], *cells[:6]], "表6_2": [["市町村税の徴収実績"], TAX_COLLECTION_HEAD, *cells[6:]]})
+            write_sheets(path, {"表6_1": [["市町村税の徴収実績"], *cells[:6]],
+                                "表6_2": [["市町村税の徴収実績"], TAX_COLLECTION_EXCEL_HEAD, *cells[6:]]})
         else:
             path = d / f"tax_collection_{year}.csv"
             with path.open("w", encoding="cp932", newline="") as f:

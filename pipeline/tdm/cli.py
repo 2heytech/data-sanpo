@@ -573,7 +573,7 @@ def _ingest_other_sources(conn, paths: Paths, sources: dict, catalog: dict,
             elif kind == "soumu_settlement":
                 result[key] = soumu_finance.ingest_settlement(conn, files, src, catalog, period, prefs)
             else:
-                result[key] = soumu_finance.ingest_tax_collection(conn, files[0], src, catalog, period, prefs)
+                result[key] = soumu_finance.ingest_tax_collection(conn, files[0], src, catalog, period, prefs, cfg)
         elif kind in ("land_use_cells", "urban_land_use_cells", "farmland_areas", "vegetation_areas"):
             result[key] = derived_towns.ingest_cells(conn, files[0], src, catalog, cfg, prefs,
                                                      town_keys(boundary_version))
