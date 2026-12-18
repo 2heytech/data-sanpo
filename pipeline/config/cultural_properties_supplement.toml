@@ -1,0 +1,38 @@
+# 重要伝統的建造物群保存地区のうち、文化庁「国指定文化財等データベース」（2026-10-18 に取得）にまだない地区を補う表
+# （手で書いた表。pipeline/tdm/ingest/cultural_properties.py、設計変更記録 #269）。
+# 文化庁「重要伝統的建造物群保存地区一覧」（令和8年9月1日現在、合計43道府県107市町村130地区。
+# https://www.bunka.go.jp/seisaku/bunkazai/shokai/hozonchiku/judenken_ichiran.html）の行から書き写した（2026-12-13 に確認）。
+# データベースは2021年8月2日選定の地区までで、それより後に選定された4地区がない。
+# name・type・selected は一覧の「地区名称等」「種別」「選定年月日」。address は位置を求めるための所在地
+# （一覧の地区名称の市町村と大字）で、位置は所在地の大字の代表点になる（地図ではおおよその位置と表示する）。
+# データベースに同じ地区が載ったら、そちらが使われる（ログに出るので、この表の行は消してよい）。
+# 時点はデータベースを取得した日のままなので、その日（2026-10-18）までに選定された地区だけを書く。
+# 京都府舞鶴市「吉原」は答申（2026-10-16）だけで、選定の告示がまだないので書いていない。
+
+[districts.uwajima-iwamatsu]
+name = "宇和島市津島町岩松"
+prefecture = "愛媛県"
+address = "愛媛県宇和島市津島町岩松"
+type = "在郷町"
+selected = "2023-12-15"
+
+[districts.sado-ogimachi]
+name = "佐渡市小木町"
+prefecture = "新潟県"
+address = "新潟県佐渡市小木町"
+type = "港町"
+selected = "2024-08-15"
+
+[districts.suzaka]
+name = "須坂市須坂"
+prefecture = "長野県"
+address = "長野県須坂市大字須坂"
+type = "製糸町・商家町"
+selected = "2024-08-15"
+
+[districts.mihonoseki]
+name = "松江市美保関"
+prefecture = "島根県"
+address = "島根県松江市美保関町美保関"
+type = "門前町・港町"
+selected = "2026-09-04"

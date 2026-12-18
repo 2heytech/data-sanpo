@@ -3584,6 +3584,72 @@ def test_cultural_properties(built):
     assert not any(p["name"] == "カモシカ" for p in load(built, "places/cultural_properties/14.json")["points"])
 
 
+def test_cultural_properties_supplement_table():
+    """補いの表（#269）: 本物の表が読めて、データベースの行と同じ列になる。"""
+    from tdm.ingest.cultural_properties import SUPPLEMENT_ID, read_supplement
+    from tdm.prepare.cultural_properties import DROP, HEAD
+    rows = read_supplement()
+    assert {r["名称"] for r in rows} == {"宇和島市津島町岩松", "佐渡市小木町", "須坂市須坂", "松江市美保関"}
+    for r in rows:
+        assert set(r) == {*(c for c in HEAD if c not in DROP), "取得日", SUPPLEMENT_ID}
+        assert r["台帳ID"] == "103" and re.fullmatch(r"20\d{6}", r["重文指定年月日"])
+        assert r["所在地"].startswith(r["都道府県"]) and "2026-10-18" >= f"{r['重文指定年月日'][:4]}-{r['重文指定年月日'][4:6]}-{r['重文指定年月日'][6:]}"
+    assert next(r for r in rows if r["名称"] == "須坂市須坂")["種別1"] == "製糸町・商家町"
+
+
+def test_cultural_properties_supplement(built, tmp_path):
+    """補いの表（#269）: データベースにない地区だけを足して数え、時点は変えない。載っている地区は二重に数えない。"""
+    import shutil
+    from tdm.ingest import cultural_properties as cp
+    from tdm.sources import register_source
+    db = tmp_path / "tdm.sqlite"
+    shutil.copy(built.db, db)
+    conn = connect(db)
+    table = tmp_path / "supplement.toml"
+    table.write_text("""
+[districts.same]
+name = "かりの村仮置"
+prefecture = "東京都"
+address = "東京都かりの村"
+type = "漁村"
+selected = "2005-07-22"
+[districts.new]
+name = "ためし市試験町"
+prefecture = "東京都"
+address = "東京都ためし市試験町"
+type = "宿場町"
+selected = "2024-08-15"
+[districts.other]
+name = "よその町"
+prefecture = "愛媛県"
+address = "愛媛県よその市"
+type = "在郷町"
+selected = "2023-12-15"
+""", encoding="utf-8")
+    supplement = cp.read_supplement(table)
+    new, known = cp.new_supplement_rows(cp.read_rows(built.raw / "kunishitei_cultural_properties"
+                                                     / "kunishitei_cultural_properties-v1.csv.gz"), supplement)
+    assert known == ["かりの村仮置"] and [r["名称"] for r in new] == ["ためし市試験町", "よその町"]
+    src = conn.execute("SELECT source_id FROM sources WHERE dataset_key = 'kunishitei_cultural_properties'").fetchone()[0]
+    extra = register_source(conn, "cultural_properties_supplement", cp.SUPPLEMENT_SOURCE, [table])
+    version = load_censuses()[-1]["boundary_version"]
+    result = cp.ingest(conn, built.raw / "kunishitei_cultural_properties" / "kunishitei_cultural_properties-v1.csv.gz",
+                       src, load_indicators(), version, ["13", "14"], {}, supplement, extra)
+    assert result["supplement"] == 1   # 愛媛県は対象の都道府県の外
+
+    def obs(ind, eid):
+        return conn.execute("""SELECT value, period_start, source_id, denominator_source_id FROM observations
+                               WHERE indicator_id = ? AND entity_id = ?""", (ind, eid)).fetchall()
+    assert [tuple(r) for r in obs("preservation_districts", "muni-13299")] == [(1.0, "2026-10-18", src, extra)]
+    assert [tuple(r) for r in obs("preservation_districts", "pref-13")] == [(2.0, "2026-10-18", src, extra)]
+    assert [tuple(r) for r in obs("preservation_districts", "muni-13499")] == [(1.0, "2026-10-18", src, extra)]
+    assert [tuple(r) for r in obs("historic_sites", "muni-13499")] == [(1.0, "2026-10-18", src, None)]
+    attrs = json.loads(conn.execute("SELECT attributes FROM entity_attributes WHERE entity_id = 'cp-103-add-new'").fetchone()[0])
+    assert attrs["db"] is None and attrs["source_id"] == extra and attrs["subtype"] == "宿場町"
+    assert attrs["date"] == "2024年8月15日選定" and attrs["as_of"] == "2026-10-18"
+    assert conn.execute("SELECT parent_id FROM entities WHERE entity_id = 'cp-103-add-new'").fetchone()[0] == "muni-13299"
+
+
 def test_cultural_properties_fetch_splits(monkeypatch, tmp_path):
     """国指定文化財等データベースの取得: 大きすぎる単位は都道府県・副条件で分け、都道府県の壊れた行は名称で取り直す。"""
     import csv
