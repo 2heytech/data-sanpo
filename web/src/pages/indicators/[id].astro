@@ -19,6 +19,7 @@ import { latestPeriod } from "../../lib/periods";
 import { mapHref } from "../../lib/urlstate";
 import { barScale, barStyle, barZero } from "../../lib/valueBars";
 import { hasPrefIndicatorPage, prefIndicatorPath } from "../../lib/prefectureRanking";
+import { summaryPath, valuesPath } from "../../lib/valueFiles";
 import { KIND_PAGES, kindFacts, kindRankings, type KindEntry } from "../../lib/muniKinds";
 import { PICK_COUNT, PICK_INDICATORS, furusatoPicks, pickLead } from "../../lib/furusatoPicks";
 import type { Indicator } from "../../lib/types";
@@ -123,8 +124,9 @@ const periodLevels = (p: typeof ind.periods[number]) =>
 const singleCoverage = partial && coverage.length === 1;
 const levels = levelOrder.filter((l) => ind.periods.some((p) => periodLevels(p).includes(l)))
   .filter((l) => !(singleCoverage && l === "prefecture")).map((l) => levelLabel[l]);
-const dataUrl = muniValues.length ? `${DATA_BASE}/values/${ind.id}/${period.period}/municipalities.json`
-  : prefRows.length ? `${DATA_BASE}/values/${ind.id}/${period.period}/prefectures.json` : null;
+// 都道府県の値は、指標ごとに全時点の凡例と都道府県の値をまとめたファイル（#272）
+const dataUrl = muniValues.length ? `${DATA_BASE}/${valuesPath(ind.id, period.period, "municipalities")}`
+  : prefRows.length ? `${DATA_BASE}/${summaryPath(ind.id)}` : null;
 // パンくずはトップページの指標の一覧とジャンル（#genre-0 など）を通る。検索結果の URL 欄が英語の URL でなく
 // 「データさんぽ › 指標の一覧 › まちと土地 › 平均標高」になるようにする（#216）
 const genre = genreOfCategory(ind.category);

@@ -11,8 +11,9 @@ import { countIndicatorUse, type UsageHow } from "../lib/usage";
 import { track } from "../lib/track";
 import type {
   AreasFile, Indicator, IndicatorCatalog, Level, LegendFile, Municipality, SearchIndex,
-  SmallArea, SmallAreasFile, Source, ValueRow, ValuesFile,
+  SmallArea, SmallAreasFile, Source, SummaryFile, ValueRow, ValuesFile,
 } from "../lib/types";
+import { legendIn, prefecturesIn, summaryPath, valuesPath } from "../lib/valueFiles";
 import { type MapState, municipalityCodeOf, parseState, prefectureCodeOf, serializeState } from "../lib/urlstate";
 import { initStations } from "./stations";
 import { initSchools } from "./schools";
@@ -45,8 +46,6 @@ const AREA_ZOOM = 13; // これ以上で町丁目を表示
 const FINE_MUNI_ZOOM = 8; // これ以上で市区町村界を都道府県ごとの細かい形に差し替える（初回は全国の粗い形）
 const MAX_PREFS_PER_MOVE = 6;
 const MUNI_SHAPES_PER_STEP = 200; // 後から読んだ全国の市区町村の形を、地図へ1回に渡す数（#221）
-// 都道府県・市区町村の値のファイル名（町丁目は都道府県ごとのファイルなので、ここにはない）
-const LEVEL_FILE: Record<Level, string> = { prefecture: "prefectures", municipality: "municipalities", small_area: "municipalities" };
 const MAX_CHUNKS_PER_MOVE = 8;
 // 色分けの単位で「町丁目」を選んだときは、自動より手前の縮尺から町丁目で塗る（全国の町丁目の境界は大きすぎて
 // 一度に読めないので、これより縮小したときは市区町村で塗る）。一度に読む市区町村の数も増やす（#146）
@@ -160,6 +159,20 @@ export async function initMapApp(root: HTMLElement, base: string, maplibreUrl: s
   };
   // 先に読み始めておくだけのとき用（結果は後で同じ fetchJSON から受け取る。ここでは失敗を「捕まえていない失敗」にしない）
   const warm = (rel: string) => void fetchJSON(rel).catch(() => {});
+  // 凡例と都道府県の値は、指標ごとに全時点で1ファイル（values/<指標>/summary.json）。時点を切り替えても読み直さない（#272）
+  const summaryFile = (id: string) => fetchJSON<SummaryFile>(summaryPath(id));
+  const legendFile = async (id: string, at: string): Promise<LegendFile> => {
+    const legend = legendIn(await summaryFile(id), at);
+    if (!legend) throw new Error(`${id}/${at}: 凡例がありません`);
+    return legend;
+  };
+  // 値のファイル。chunk は "prefectures"（summary.json の中）・"municipalities"・町丁・字等の都道府県コード
+  const valuesFile = async (id: string, at: string, chunk: string): Promise<ValuesFile> => {
+    if (chunk !== "prefectures") return fetchJSON<ValuesFile>(valuesPath(id, at, chunk));
+    const values = prefecturesIn(await summaryFile(id), at);
+    if (!values) throw new Error(`${id}/${at}: 都道府県の値がありません`);
+    return values;
+  };
   // 指標・地域・出典の一覧は、MapLibre の読み込みと同時に取りに行く。1つ終わってから次へと順番に待つと、
   // 遅い回線ではその分だけ色分けが出るのが遅れる（設計変更記録 #221）
   const firstData = Promise.all([
@@ -226,7 +239,7 @@ export async function initMapApp(root: HTMLElement, base: string, maplibreUrl: s
   const isPref = (id: string) => id.startsWith("pref-");
   // 都道府県の色分けは、複数の都道府県があるとき（全国の公開版）だけ使う
   const nationwide = areas.prefectures.length > 1;
-  // 値のファイル: 都道府県・市区町村は全国で1つずつ、町丁・字等は都道府県ごと
+  // 値のファイル: 都道府県・市区町村は全国で1つずつ（都道府県は summary.json の中）、町丁・字等は都道府県ごと
   const chunkOf = (id: string) =>
     (isPref(id) ? "prefectures" : munis.has(id) ? "municipalities" : prefectureCodeOf(id)!);
   const levelOf = (id: string): Level => (isPref(id) ? "prefecture" : munis.has(id) ? "municipality" : "small_area");
@@ -274,8 +287,8 @@ export async function initMapApp(root: HTMLElement, base: string, maplibreUrl: s
   muniShapes?.catch(() => {});
   // 凡例と、最初に塗る単位の値も、地図の準備と同時に読み始める
   const firstLevel: Level = !nationwide || startZoom >= PREF_ZOOM || munisAtNationalScale ? "municipality" : "prefecture";
-  warm(`values/${indicator.id}/${period}/legend.json`);
-  if (hasLevel(indicator, period, firstLevel)) warm(`values/${indicator.id}/${period}/${LEVEL_FILE[firstLevel]}.json`);
+  warm(summaryPath(indicator.id)); // 凡例と都道府県の値
+  if (firstLevel === "municipality" && hasLevel(indicator, period, firstLevel)) warm(valuesPath(indicator.id, period, "municipalities"));
   // 市区町村・町丁目を選んで開いたとき（ランキングの「地図」や地域のページから）は、その都道府県の細かい形も読み始める
   const areaPref = initial.area && !isPref(initial.area) ? prefectureCodeOf(initial.area) : null;
   if (!muniShapesFirst && areaPref && prefectures.has(areaPref)) warm(boundaryPath(`municipalities/${areaPref}`));
@@ -483,7 +496,6 @@ export async function initMapApp(root: HTMLElement, base: string, maplibreUrl: s
   const LEVEL_ICON: Record<Level, string> = { prefecture: gridIcon(1), municipality: gridIcon(2), small_area: gridIcon(3) };
 
   // --- 値の読み込みと色分け ---------------------------------------------------------
-  const valuesPath = (chunk: string) => `values/${indicator.id}/${period}/${chunk}.json`;
   const periodInfo = () => indicator.periods.find((p) => p.period === period)!;
   // 年ごとの時点（スライドバーに並べる）と、複数年の合計（「直近5年の合計」のチェックで選ぶ）
   const annualPeriods = () => indicator.periods.filter((p) => !p.aggregate);
@@ -494,7 +506,7 @@ export async function initMapApp(root: HTMLElement, base: string, maplibreUrl: s
   async function loadValues(chunk: string): Promise<ValuesFile | null> {
     if (chunk !== "municipalities" && chunk !== "prefectures" && !covers(chunk)) return null;
     try {
-      return await fetchJSON<ValuesFile>(valuesPath(chunk));
+      return await valuesFile(indicator.id, period, chunk);
     } catch {
       return null; // この時点・粒度の値がない
     }
@@ -650,7 +662,7 @@ export async function initMapApp(root: HTMLElement, base: string, maplibreUrl: s
   async function refreshColors() {
     // 凡例を読んでいる間に指標・時点が変わったら（続けて切り替えた・再生中など）、古い凡例で塗らない
     const token = ++colorsToken;
-    const next = await fetchJSON<LegendFile>(`values/${indicator.id}/${period}/legend.json`);
+    const next = await legendFile(indicator.id, period);
     if (token !== colorsToken) return;
     legend = next;
     syncLayers();
@@ -1069,7 +1081,7 @@ export async function initMapApp(root: HTMLElement, base: string, maplibreUrl: s
     if (!hasLevel(indicator, at, levelOf(id))) return [];
     if (!munis.has(id) && !isPref(id) && !covers(prefectureCodeOf(id))) return [];
     try {
-      return (await fetchJSON<ValuesFile>(`values/${indicator.id}/${at}/${chunkOf(id)}.json`)).rows;
+      return (await valuesFile(indicator.id, at, chunkOf(id))).rows;
     } catch {
       return [];
     }
@@ -1124,7 +1136,7 @@ export async function initMapApp(root: HTMLElement, base: string, maplibreUrl: s
       if (!hasLevel(o, period, levelOf(id))) return "";
       if (!munis.has(id) && !isPref(id) && o.prefectures && !o.prefectures.includes(prefectureCodeOf(id)!)) return "";
       try {
-        row = (await fetchJSON<ValuesFile>(`values/${o.id}/${period}/${chunkOf(id)}.json`)).rows
+        row = (await valuesFile(o.id, period, chunkOf(id))).rows
           .find((r) => r.entity_id === id);
       } catch {
         return "";
@@ -1205,8 +1217,7 @@ export async function initMapApp(root: HTMLElement, base: string, maplibreUrl: s
     ];
     if (row?.national_rank != null) {
       try {
-        const total = (await fetchJSON<LegendFile>(`values/${indicator.id}/${period}/legend.json`))
-          .levels.small_area?.count;
+        const total = (await legendFile(indicator.id, period)).levels.small_area?.count;
         if (total) ranks.push({ scope: "全国の町丁・字等", rank: row.national_rank, total });
       } catch {
         // 凡例が読めなければ全国の順位は出さない

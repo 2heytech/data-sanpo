@@ -8,8 +8,9 @@ import { townsComplete } from "./smallAreaRanking";
 import type { Geometry } from "./shape";
 import type {
   AreasFile, FacilityPoint, IndicatorCatalog, LandPoint, LegendFile, ReleaseInfo, School, SchoolsFile, SmallArea, SmallAreasFile, Source, Station,
-  StationsFile, ValueRow, ValuesFile,
+  StationsFile, SummaryFile, ValueRow, ValuesFile,
 } from "./types";
+import { legendIn, prefecturesIn, summaryPath, valuesPath } from "./valueFiles";
 
 export const RELEASE = release as ReleaseInfo;
 export const DATA_BASE = `/data/${RELEASE.release_id}`;
@@ -38,9 +39,11 @@ export const loadIndicators = () => read<IndicatorCatalog>("indicators.json").in
 export const loadAreas = () => read<AreasFile>("areas.json");
 export const loadSources = () => read<{ sources: Source[] }>("sources.json").sources;
 
+/** 値のファイル。都道府県の値（chunk が "prefectures"）は、指標ごとにまとめた summary.json から取る（#272） */
 export function loadValues(indicatorId: string, period: string, chunk: string): ValuesFile | null {
   try {
-    return read<ValuesFile>(`values/${indicatorId}/${period}/${chunk}.json`);
+    if (chunk === "prefectures") return prefecturesIn(read<SummaryFile>(summaryPath(indicatorId)), period);
+    return read<ValuesFile>(valuesPath(indicatorId, period, chunk));
   } catch {
     return null;
   }
@@ -49,7 +52,7 @@ export function loadValues(indicatorId: string, period: string, chunk: string): 
 /** 色分けの区切り（地図と同じ。地図の画像に使う）。ないときは null */
 export function loadLegend(indicatorId: string, period: string): LegendFile | null {
   try {
-    return read<LegendFile>(`values/${indicatorId}/${period}/legend.json`);
+    return legendIn(read<SummaryFile>(summaryPath(indicatorId)), period);
   } catch {
     return null;
   }

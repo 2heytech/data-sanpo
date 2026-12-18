@@ -141,6 +141,16 @@ export interface LegendFile {
   levels: Partial<Record<Level, LegendLevel>>;
 }
 
+/**
+ * 1つの指標の全時点の凡例と都道府県の値（values/<指標>/summary.json、#272）。公開版では時点ごとの legend.json と
+ * prefectures.json だが、公開ファイルの数を減らすため Web のビルドの前（scripts/value-summaries.mjs）にまとめる
+ */
+export interface SummaryFile {
+  indicator_id: string;
+  /** 時点ごと。その時点に都道府県の値がなければ prefectures はない */
+  periods: Record<string, { legend?: LegendFile; prefectures?: ValuesFile }>;
+}
+
 export interface Source {
   source_id: string;
   dataset_key: string;
