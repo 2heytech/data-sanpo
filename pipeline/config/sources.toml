@@ -4733,8 +4733,9 @@ redistributable = true
 # 入湯税の収入額（総務省「地方財政状況調査」市町村分 表06「市町村税の徴収実績」、e-Stat の CSV）。1年度1ファイル。
 # 全国の市町村・特別区・一部事務組合の全税目が1つの CSV（約6MB）にあるので、取得するときに行名称が「入湯税」の行だけを残す。
 # 決算の値は変わらないので取得済みのファイルを使う（cache）。statInfId は e-Stat の一覧（調査年月 = 決算年度の翌年）で
-# 2026-10-18 に確認（2025年度は 2026-11-27 公開、2026-12-18 に確認）。2015〜2019年度と2025年度はファイルが2つに分かれていて、
-# 入湯税は1つ目（2つ目は後期高齢者医療保険料の行だけ）。2025年度は CSV がなく Excel だけ（行は絞らずに置く）。
+# 2026-10-18 に確認（2025年度は 2026-11-27 公開、2026-12-18 に確認）。2015〜2019年度はファイルが2つに分かれていて、
+# 入湯税は1つ目（2つ目は後期高齢者医療保険料の行だけ）。2025年度は CSV がなく Excel だけ（行は絞らずに置く）で、
+# 2つのファイルに行番号で分かれている（1つ目 000040531850 は行番号 01〜20 だけ）ので、2つ目を使う。
 # Excel には行名称の列がなく、値の列名も「列001」〜なので、行番号（CSV の年度の入湯税の行番号）と列を指定する。
 # 形式は pipeline/tdm/ingest/soumu_finance.py を参照。
 [soumu_tax_collection_2025]
@@ -4745,7 +4746,7 @@ value_column = "列008"
 title = "地方財政状況調査 令和7年度（2025年度）決算 市町村分 06 市町村税の徴収実績"
 provider = "総務省"
 url = "https://www.e-stat.go.jp/stat-search/files?tstat=000001077755"
-download_url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040531850&fileKind=0"
+download_url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040531851&fileKind=0"
 download_filename = "tax_collection_2025.xlsx"
 files = ["tax_collection_2025.xlsx"]
 cache = true
