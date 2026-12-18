@@ -20,6 +20,10 @@
    団体コードは6桁（2023年度までは先頭の0がない5桁）。団体区分は 1 政令指定都市・2 特別区・3 中都市・4 小都市・
    5 町村・8 中核市・9 施行時特例市が市区町村で、6・7 は一部事務組合・広域連合、空欄は全国の合計の行。金額は千円。
    0 は課税していない・収入がなかった団体（欠測ではない）。取得するときに行名称が「入湯税」の行だけを残している。
+   2025年度決算（2026-11-27 公開）は e-Stat に CSV がなく Excel だけ（行は絞らずに置く）。列名は「決算年度」「業務コード」
+   「表番号」「行番号」「団体コード」「団体名」「団体区分」「特定被災団体」「管轄団体コード」「列001」〜で、行名称がない
+   （2026-12-18 の試しの取込で確認）。税目は行番号で、値は「列008」（CSV の「008:収入済額・合計」）で選ぶ（出典の設定）。
+   行番号は2つのファイルに分かれていて、1つ目は 01〜20 だけ。行番号は2桁（「01」）。全国の合計の行はない。
 
 指標（definition の fiscal_column / settlement_column / tax_item で選ぶ）:
   fiscal_column: 主要財政指標の列の値をそのまま入れる（都道府県の値は合計できないので出さない）
@@ -222,16 +226,81 @@ def _insert_per_capita(conn: sqlite3.Connection, entity_id: str, values: dict, t
             insert_observation(conn, value=amount / population * d.get("scale", 1), status="derived", **obs)
 
 
-def read_tax_collection(path: Path, item: str, prefs: list[str]) -> dict[str, float | None]:
-    """徴収実績の CSV から、税目 item の収入済額の合計。地域コード5桁 → 千円（空欄は None）。"""
-    with path.open(encoding="cp932", errors="replace", newline="") as f:
-        rows = list(csv.reader(f))
+def _tax_collection_rows(path: Path) -> list[list[str]]:
+    """徴収実績の表の行（文字列）。CSV と、2025年度決算からの Excel（e-Stat に CSV がない）の両方。Excel は全シートを
+    つなげ、列名の行（「団体コード」のある行）より前の題名などの行は除く。数値のセルは整数なら整数の文字にする。"""
+    if path.suffix.lower() != ".xlsx":
+        with path.open(encoding="cp932", errors="replace", newline="") as f:
+            return list(csv.reader(f))
+    from ..xlsx import read_sheet, sheet_names
+
+    def text(c) -> str:
+        if isinstance(c, float):
+            return str(int(c)) if c.is_integer() else str(c)
+        return "" if c is None else str(c)
+
+    rows: list[list[str]] = []
+    for i, name in enumerate(sheet_names(path)):
+        sheet = [[text(c) for c in r] for r in read_sheet(path, i)]
+        at = next((j for j, r in enumerate(sheet[:30]) if any(c.strip() == "団体コード" for c in r)), None)
+        if at is None:
+            print(f"{path.name}: シート「{name}」に「団体コード」の列名の行がないので読みません。先頭: {sheet[:3]}")
+            continue
+        if not rows:
+            print(f"{path.name}: シート「{name}」の列名より前の行: {[r for r in sheet[:at] if any(c.strip() for c in r)]}")
+        rows += sheet[at:] if not rows else sheet[at + 1:]
+    if not rows:
+        raise ValueError(f"{path.name}: 「団体コード」の列名の行がありません")
+    return rows
+
+
+def _layout_hint(rows: list[list[str]], header: list[str]) -> str:
+    """列名が思っていたものと違うときに、表の形を確かめるための抜き出し（取込を止めるときのエラーに付ける）。
+    行番号の一覧と、団体コードが空の行（合計）・箱根町の行（入湯税が全国一）の先頭を見せる。"""
+    def col(name):
+        return next((j for j, h in enumerate(header) if h == name), None)
+    c_row, c_code, c_name = col("行番号"), col("団体コード"), col("団体名")
+    lines = [f"列名（全部）: {header}", f"列名の次の行: {rows[1] if len(rows) > 1 else None}"]
+    if c_row is not None:
+        nums = sorted({r[c_row].strip() for r in rows[1:] if len(r) > c_row and r[c_row].strip()},
+                      key=lambda x: (len(x), x))
+        lines.append(f"行番号: {nums}")
+    if c_code is not None:
+        totals = [r for r in rows[1:] if len(r) > c_code and not r[c_code].strip() and any(c.strip() for c in r)]
+        lines.append(f"団体コードが空の行（先頭60）: {totals[:60]}")
+    if c_name is not None:
+        lines.append(f"箱根町の行: {[r for r in rows[1:] if len(r) > c_name and r[c_name].strip() == '箱根町'][:60]}")
+    return "\n".join(lines)
+
+
+def read_tax_collection(path: Path, item: str, prefs: list[str],
+                        cfg: dict | None = None) -> dict[str, float | None]:
+    """徴収実績の表から、税目 item の収入済額の合計。地域コード5桁 → 千円（空欄は None）。
+    2025年度決算の Excel は行名称の列がなく、値の列名も「列001」〜なので、出典の設定の item_rows（税目 → 行番号）と
+    value_column（収入済額・合計の列名）で選ぶ。行番号と列の並びは CSV の年度と同じ。"""
+    cfg = cfg or {}
+    rows = _tax_collection_rows(path)
     header = [c.strip() for c in rows[0]]
-    c_code, c_kind, c_item = header.index("団体コード"), header.index("団体区分"), header.index("行名称")
-    c_value = next(j for j, h in enumerate(header) if h.endswith(TAX_COLLECTED))
+    try:
+        c_code, c_kind = header.index("団体コード"), header.index("団体区分")
+        if "行名称" in header:
+            c_item, want = header.index("行名称"), item
+        else:
+            c_item, want = header.index("行番号"), str(cfg["item_rows"][item])
+        c_value = (header.index(cfg["value_column"]) if cfg.get("value_column") else
+                   next(j for j, h in enumerate(header) if h.endswith(TAX_COLLECTED)))
+    except (ValueError, StopIteration, KeyError) as e:
+        raise ValueError(f"{path.name}: 徴収実績の列が見つかりません。\n{_layout_hint(rows, header)}") from e
+    if c_item == header.index("行番号") and "行名称" not in header:
+        # 行名称で確かめられないので、選んだ行の合計の行と、入湯税が全国一の箱根町の行をログに残す
+        c_name = header.index("団体名") if "団体名" in header else None
+        print(f"{path.name}: 「{item}」は行番号 {want}・列「{header[c_value]}」として読みます。"
+              f"団体コードが空の行: {[r[c_value] for r in rows[1:] if len(r) > c_value and r[c_item].strip() == want and not r[c_code].strip()]}"
+              + (f" 箱根町: {[(r[c_item], r[c_value]) for r in rows[1:] if len(r) > c_value and r[c_name].strip() == '箱根町']}"
+                 if c_name is not None else ""))
     out: dict[str, float | None] = {}
     for r in rows[1:]:
-        if len(r) <= c_value or r[c_item].strip() != item or r[c_kind].strip() not in MUNICIPAL_KINDS:
+        if len(r) <= c_value or r[c_item].strip() != want or r[c_kind].strip() not in MUNICIPAL_KINDS:
             continue
         code = _code5(r[c_code].strip().zfill(6))
         if code is None or code[:2] not in prefs:
@@ -242,12 +311,12 @@ def read_tax_collection(path: Path, item: str, prefs: list[str]) -> dict[str, fl
 
 
 def ingest_tax_collection(conn: sqlite3.Connection, path: Path, source_id: str, catalog: dict,
-                          period: tuple[str, str, str], prefs: list[str]) -> dict:
+                          period: tuple[str, str, str], prefs: list[str], cfg: dict | None = None) -> dict:
     targets = {k: d for k, d in catalog.items() if d.get("source_kind") == "soumu_tax_collection"}
     result = {"municipalities": 0, "prefectures": 0, "not_in_map": []}
     base = dict(period_start=period[0], period_end=period[1], period_kind=period[2], source_id=source_id)
     for indicator_id, d in targets.items():
-        data = read_tax_collection(path, d["tax_item"], prefs)
+        data = read_tax_collection(path, d["tax_item"], prefs, cfg)
         if not data:
             raise ValueError(f"{path.name}: 税目「{d['tax_item']}」の行がありません")
         one = {indicator_id: d}

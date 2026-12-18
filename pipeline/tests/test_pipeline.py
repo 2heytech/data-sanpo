@@ -1282,9 +1282,12 @@ def test_stations_are_per_operator_and_keep_duplicates_apart(built):
 
 def test_schools_are_located_from_addresses(built):
     sc = load(built, "places/school_enrollment.json")
-    # 東京都はカタログに載っている年度だけ。2025年度は神奈川県の一覧（年度は出典ごとに違う。#138）
+    # 東京都はカタログに載っている年度（2023・2025年度）だけ。2025年度は神奈川県の一覧にもある（年度は出典ごとに違う。#138）
     assert [p["label"] for p in sc["periods"]] == ["2023年5月1日現在", "2025年5月1日現在"]
     by = {s["id"]: s for s in sc["schools"]}
+    # 東京都の学校は両方の年度に値がある（令和7年度は r7_ で始まる別のファイル名）
+    assert all(v is not None for v in by["school-990010"]["values"])
+    assert any(s.startswith("tokyo_schools_2025@") for s in sc["source_ids"])
     # 通信制の課程は学校の点にしない（同じ学校番号の中学校の値に混ぜない）
     assert by["school-990110"]["name"] == "見本中学校"
     assert sum(1 for s in sc["schools"] if "通信制" in s["name"]) == 0
@@ -1335,7 +1338,7 @@ def test_schools_outside_tokyo(built):
     meta = json.loads((built.releases / "test" / "places/school_enrollment.json").read_text(encoding="utf-8"))
     assert meta["prefectures"]["14"]["location_only"] == 1 and "location_only" not in meta["prefectures"]["13"]
     assert any(x.startswith("mlit_p29_2023@") for x in sc["source_ids"])
-    # 東京都の学校は都の一覧の最新の年度（2023年度）にあれば閉校ではない
+    # 東京都の学校は都の一覧の最新の年度（2025年度）にあれば閉校ではない
     tokyo = [x for x in sc["schools"] if x["municipality_id"].startswith("muni-13")]
     assert any(x["values"][0] is not None and not x.get("closed") for x in tokyo)
 
@@ -1360,7 +1363,7 @@ def test_school_matching():
 
 def test_kokode_nurseries(built):
     nc = load(built, "places/nursery_capacity.json")
-    assert [p["period"] for p in nc["periods"]] == ["2025-10-01", "2026-10-17"]   # 都の一覧と、ここdeサーチの取得日
+    assert [p["period"] for p in nc["periods"]] == ["2026-05-01", "2026-10-17"]   # 都の一覧と、ここdeサーチの取得日
     by = {p["name"]: p for p in nc["points"]}
     # 通常営業の認可保育所・認定こども園・小規模保育だけ（家庭的保育・休止中・幼稚園は除く）
     assert {n for n, p in by.items() if p["municipality_id"].startswith("muni-14")} == {
@@ -1913,7 +1916,7 @@ def test_finance(built):
     assert by["resident_tax_per_taxpayer"]["family"] is None and by["taxable_income_per_taxpayer"]["family"] is None
     fs = by["fiscal_strength_index"]
     assert fs["category"] == "財政" and fs["unit"] == ""
-    assert [p["label"] for p in fs["periods"]] == ["2023年度", "2024年度"]
+    assert [p["label"] for p in fs["periods"]] == ["2023年度", "2024年度", "2025年度"]
 
     def rows(indicator, level="municipalities", period="2024-04-01"):
         return {r["entity_id"]: r for r in load(built, f"values/{indicator}/{period}/{level}.json")["rows"]}
@@ -1981,8 +1984,8 @@ def test_area(built):
     by = {i["id"]: i for i in load(built, "indicators.json")["indicators"]}
     area = by["area"]
     assert area["category"] == "土地" and area["unit"] == "km²"
-    assert [p["period"] for p in area["periods"]] == ["2020-10-01", "2025-10-01"]
-    for period in ("2020-10-01", "2025-10-01"):
+    assert [p["period"] for p in area["periods"]] == ["2020-10-01", "2025-10-01", "2026-10-01"]
+    for period in ("2020-10-01", "2025-10-01", "2026-10-01"):
         munis = {r["entity_id"]: r for r in load(built, f"values/area/{period}/municipalities.json")["rows"]}
         prefs = {r["entity_id"]: r for r in load(built, f"values/area/{period}/prefectures.json")["rows"]}
         assert munis["muni-13299"]["value"] == fixture.area_value(period, "13299")
@@ -2964,7 +2967,7 @@ def test_nurseries(built):
     assert by["ためし保育園"]["coord"] is None and by["ためし保育園"]["municipality_id"] == "muni-13299"
     # 島名から書く住所も区市町村名から後ろで位置を求める
     assert by["かりの保育所"]["coord"] == [139.37, 34.71]
-    assert any(s.startswith("tokyo_nurseries_2025@") for s in nc["source_ids"])
+    assert any(s.startswith("tokyo_nurseries_2026@") for s in nc["source_ids"])
     assert "nursery_capacity" not in {i["id"] for i in load(built, "indicators.json")["indicators"]}
 
 
@@ -3223,6 +3226,11 @@ def test_onsen_tax(built):
     assert pref["pref-14"]["value"] == 12.0
     # 2023年度（団体コードの先頭の0がない形）
     assert rows("2023-04-01", "municipalities")["muni-13499"]["value"] == fixture.tax_collection_value(2023, "13499") / 1000
+    # 2025年度（e-Stat に CSV がなく Excel。2つのシートに分かれている）
+    muni25 = rows("2025-04-01", "municipalities")
+    assert muni25["muni-13499"]["value"] == fixture.tax_collection_value(2025, "13499") / 1000
+    assert muni25["muni-13199"]["value"] == fixture.tax_collection_value(2025, "13199") / 1000
+    assert muni25["muni-13299"]["value"] == 0.0
 
 
 def test_gakuryoku(built):
@@ -3574,6 +3582,72 @@ def test_cultural_properties(built):
     assert shifted["address"] == "東京都サンプル区見本町一丁目" and shifted["subtype"] == "住宅・その他工作物"
     assert all("所有者名" not in p for p in by.values())
     assert not any(p["name"] == "カモシカ" for p in load(built, "places/cultural_properties/14.json")["points"])
+
+
+def test_cultural_properties_supplement_table():
+    """補いの表（#269）: 本物の表が読めて、データベースの行と同じ列になる。"""
+    from tdm.ingest.cultural_properties import SUPPLEMENT_ID, read_supplement
+    from tdm.prepare.cultural_properties import DROP, HEAD
+    rows = read_supplement()
+    assert {r["名称"] for r in rows} == {"宇和島市津島町岩松", "佐渡市小木町", "須坂市須坂", "松江市美保関"}
+    for r in rows:
+        assert set(r) == {*(c for c in HEAD if c not in DROP), "取得日", SUPPLEMENT_ID}
+        assert r["台帳ID"] == "103" and re.fullmatch(r"20\d{6}", r["重文指定年月日"])
+        assert r["所在地"].startswith(r["都道府県"]) and "2026-10-18" >= f"{r['重文指定年月日'][:4]}-{r['重文指定年月日'][4:6]}-{r['重文指定年月日'][6:]}"
+    assert next(r for r in rows if r["名称"] == "須坂市須坂")["種別1"] == "製糸町・商家町"
+
+
+def test_cultural_properties_supplement(built, tmp_path):
+    """補いの表（#269）: データベースにない地区だけを足して数え、時点は変えない。載っている地区は二重に数えない。"""
+    import shutil
+    from tdm.ingest import cultural_properties as cp
+    from tdm.sources import register_source
+    db = tmp_path / "tdm.sqlite"
+    shutil.copy(built.db, db)
+    conn = connect(db)
+    table = tmp_path / "supplement.toml"
+    table.write_text("""
+[districts.same]
+name = "かりの村仮置"
+prefecture = "東京都"
+address = "東京都かりの村"
+type = "漁村"
+selected = "2005-07-22"
+[districts.new]
+name = "ためし市試験町"
+prefecture = "東京都"
+address = "東京都ためし市試験町"
+type = "宿場町"
+selected = "2024-08-15"
+[districts.other]
+name = "よその町"
+prefecture = "愛媛県"
+address = "愛媛県よその市"
+type = "在郷町"
+selected = "2023-12-15"
+""", encoding="utf-8")
+    supplement = cp.read_supplement(table)
+    new, known = cp.new_supplement_rows(cp.read_rows(built.raw / "kunishitei_cultural_properties"
+                                                     / "kunishitei_cultural_properties-v1.csv.gz"), supplement)
+    assert known == ["かりの村仮置"] and [r["名称"] for r in new] == ["ためし市試験町", "よその町"]
+    src = conn.execute("SELECT source_id FROM sources WHERE dataset_key = 'kunishitei_cultural_properties'").fetchone()[0]
+    extra = register_source(conn, "cultural_properties_supplement", cp.SUPPLEMENT_SOURCE, [table])
+    version = load_censuses()[-1]["boundary_version"]
+    result = cp.ingest(conn, built.raw / "kunishitei_cultural_properties" / "kunishitei_cultural_properties-v1.csv.gz",
+                       src, load_indicators(), version, ["13", "14"], {}, supplement, extra)
+    assert result["supplement"] == 1   # 愛媛県は対象の都道府県の外
+
+    def obs(ind, eid):
+        return conn.execute("""SELECT value, period_start, source_id, denominator_source_id FROM observations
+                               WHERE indicator_id = ? AND entity_id = ?""", (ind, eid)).fetchall()
+    assert [tuple(r) for r in obs("preservation_districts", "muni-13299")] == [(1.0, "2026-10-18", src, extra)]
+    assert [tuple(r) for r in obs("preservation_districts", "pref-13")] == [(2.0, "2026-10-18", src, extra)]
+    assert [tuple(r) for r in obs("preservation_districts", "muni-13499")] == [(1.0, "2026-10-18", src, extra)]
+    assert [tuple(r) for r in obs("historic_sites", "muni-13499")] == [(1.0, "2026-10-18", src, None)]
+    attrs = json.loads(conn.execute("SELECT attributes FROM entity_attributes WHERE entity_id = 'cp-103-add-new'").fetchone()[0])
+    assert attrs["db"] is None and attrs["source_id"] == extra and attrs["subtype"] == "宿場町"
+    assert attrs["date"] == "2024年8月15日選定" and attrs["as_of"] == "2026-10-18"
+    assert conn.execute("SELECT parent_id FROM entities WHERE entity_id = 'cp-103-add-new'").fetchone()[0] == "muni-13299"
 
 
 def test_cultural_properties_fetch_splits(monkeypatch, tmp_path):

@@ -17,6 +17,8 @@
 （pipeline/tdm/ingest/isj_geocode.py。町丁目・大字の代表点になったものは、おおよその位置と注記する）。
 市区町村: 点のある市区町村（政令指定都市は区）。位置が分からなければ所在地の市区町村名。2つ以上の市区町村にまたがる
 史跡などは点のある市区町村だけで数える。どちらでも決まらないもの、所属未定地（鳥島など）にあるものは、都道府県の件数にだけ入れる。
+補い: データベースにまだない重要伝統的建造物群保存地区（新しく選定された地区）は、文化庁の一覧から手で書いた表
+（pipeline/config/cultural_properties_supplement.toml）で補う（#269）。データベースに同じ地区が載ったら表の行は使わない。
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ import gzip
 import json
 import re
 import sqlite3
+import tomllib
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,6 +54,18 @@ CATEGORIES = {
 # 指標の種類（indicators.toml の cultural_type）
 KINDS_401 = ("史跡", "名勝", "天然記念物")
 NO_AREA = "地域を定めない"
+# データベースにまだない重要伝統的建造物群保存地区を補う表（#269）と、その出典（sources.json に載せる）
+SUPPLEMENT = Path(__file__).resolve().parents[2] / "config" / "cultural_properties_supplement.toml"
+SUPPLEMENT_SOURCE = {
+    "title": "重要伝統的建造物群保存地区一覧", "provider": "文化庁",
+    "url": "https://www.bunka.go.jp/seisaku/bunkazai/shokai/hozonchiku/judenken_ichiran.html",
+    "license": "公共データ利用規約（第1.0版）（PDL1.0）準拠（文部科学省ウェブサイト利用規約）",
+    "license_url": "https://www.mext.go.jp/b_menu/1351168.htm",
+    "attribution": "出典：文化庁「重要伝統的建造物群保存地区一覧」",
+    "modification_note": "国指定文化財等データベースにまだない地区の名称・種別・選定年月日を一覧から書き写し、位置は所在地から求めて作成",
+    "redistributable": True,
+}
+SUPPLEMENT_ID = "補い"   # 補いの行の印（CSV にない列）
 
 
 @dataclass
@@ -106,6 +121,43 @@ def read_rows(path: Path) -> list[dict]:
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt", encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
+
+
+def read_supplement(path: Path = SUPPLEMENT) -> list[dict]:
+    """補いの表を、まとめた CSV と同じ列の行にする（緯度・経度は書かず、所在地から位置を求める）。"""
+    if not path.exists():
+        return []
+    with path.open("rb") as f:
+        table = tomllib.load(f).get("districts", {})
+    rows = []
+    for key, d in table.items():
+        rows.append({
+            "台帳ID": "103", "管理対象ID": f"add-{key}", "名称": d["name"], "棟名": "", "文化財種類": "重要伝統的建造物群保存地区",
+            "種別1": d["type"], "種別2": "", "国": "", "時代": "", "重文指定年月日": d["selected"].replace("-", ""),
+            "国宝指定年月日": "", "都道府県": d["prefecture"], "所在地": d["address"], "保管施設の名称": "",
+            "緯度": "", "経度": "", "取得日": "", SUPPLEMENT_ID: "1"})
+    return rows
+
+
+def new_supplement_rows(rows: list[dict], supplement: list[dict]) -> tuple[list[dict], list[str]]:
+    """補いの行のうち、データベースの行にまだないもの（と、もう載っていて使わない名称）。名称が同じか、都道府県・
+    選定年月日が同じで所在地の市区町村が同じ（名称の書き方が違うとき）なら載っているとみなす。"""
+    have = [r for r in rows if r["台帳ID"].strip() == "103"]
+    names = {normalize(display_name(r["名称"])) for r in have}
+    new, known = [], []
+    for s in supplement:
+        same = normalize(display_name(s["名称"])) in names or any(
+            r["都道府県"].strip() == s["都道府県"] and r["重文指定年月日"].strip() == s["重文指定年月日"]
+            and r["所在地"].strip() and s["所在地"].startswith(r["所在地"].strip()) for r in have)
+        if same:
+            known.append(s["名称"])
+        else:
+            new.append(s)
+    return new, known
+
+
+def is_supplement(item: Item) -> bool:
+    return bool(item.first.get(SUPPLEMENT_ID))
 
 
 def types_of(cat: str, r: dict) -> list[str]:
@@ -213,7 +265,7 @@ def _geocode(items: list[tuple[Item, str]], munis: Municipalities, gazetteers: d
                                  else "所在地の町丁目・大字の代表点で、おおよその位置")
 
 
-def _attrs(item: Item, source_id: str, as_of: str) -> dict:
+def _attrs(item: Item, source_id: str, as_of: str, supplement_src: str | None = None) -> dict:
     r = item.first
     label, verb = CATEGORIES[item.cat]
     if item.cat == "102":
@@ -240,23 +292,29 @@ def _attrs(item: Item, source_id: str, as_of: str) -> dict:
         "treasure": f"{_date(treasure[0])}国宝に指定" if treasure and _date(treasure[0]) else None,
         "buildings": [b for x in item.rows if (b := x["棟名"].strip())] or None,
         "address": address(r) or None,
-        "db": f"{item.cat}/{r['管理対象ID'].strip()}",
+        # 補いの行はデータベースにないので、データベースへのリンクを付けない
+        "db": None if is_supplement(item) else f"{item.cat}/{r['管理対象ID'].strip()}",
         "location_note": item.loc_note or None,
-        "source_id": source_id, "as_of": as_of,
+        "source_id": supplement_src if is_supplement(item) else source_id, "as_of": as_of,
     }
 
 
 def ingest(conn: sqlite3.Connection, path: Path, source_id: str, catalog: dict, boundary_version: str,
-           prefs: list[str], gazetteers: dict) -> dict:
+           prefs: list[str], gazetteers: dict, supplement: list[dict] | None = None,
+           supplement_src: str | None = None) -> dict:
     rows = read_rows(path)
+    # 時点はデータベースを取得した日（補いの表は、その日までに選定された地区だけを書く）
     as_of = max((r.get("取得日") or "" for r in rows), default="") or None
     if not as_of:
         raise ValueError(f"{path.name}: 取得日の列がありません")
+    extra, known = new_supplement_rows(rows, supplement or []) if supplement_src else ([], [])
+    for name in known:
+        progress(f"補いの表の {name} はデータベースに載ったので使いません（表から消してよい）")
     munis = Municipalities(conn)
     index = _municipality_index(conn, boundary_version, prefs)
-    items, skipped = group_items(rows, munis)
+    items, skipped = group_items(rows + extra, munis)
     result = {"rows": len(rows), "no_area": skipped, "items": 0, "located": 0, "geocoded": 0,
-              "no_location": 0, "no_municipality": 0}
+              "no_location": 0, "no_municipality": 0, "supplement": 0}
     kept: list[Item] = []
     todo: list[tuple[Item, str]] = []
     for item in items:
@@ -268,6 +326,10 @@ def ingest(conn: sqlite3.Connection, path: Path, source_id: str, catalog: dict, 
     _geocode(todo, munis, gazetteers)
     for item in kept:
         result["items"] += 1
+        if is_supplement(item):
+            result["supplement"] += 1
+            progress(f"補いの表の {item.first['名称']}: {item.muni or '市区町村なし'} "
+                     f"{item.point or '位置なし'} {item.loc_note}")
         if item.point and not item.loc_note:
             result["located"] += 1
         elif item.point:
@@ -292,7 +354,7 @@ def ingest(conn: sqlite3.Connection, path: Path, source_id: str, catalog: dict, 
         conn.execute(
             """INSERT INTO entity_attributes (entity_id, attributes) VALUES (?, ?)
                ON CONFLICT(entity_id) DO UPDATE SET attributes = excluded.attributes""",
-            (eid, json.dumps(_attrs(item, source_id, as_of), ensure_ascii=False)))
+            (eid, json.dumps(_attrs(item, source_id, as_of, supplement_src), ensure_ascii=False)))
 
     # 市区町村・都道府県の種類別の件数（文化財のない市区町村は0）
     for indicator_id, d in catalog.items():
@@ -308,6 +370,9 @@ def ingest(conn: sqlite3.Connection, path: Path, source_id: str, catalog: dict, 
                     by_muni[item.muni] += 1
         base = dict(indicator_id=indicator_id, definition_version=d["definition_version"], period_start=as_of,
                     period_end=as_of, period_kind="point", source_id=source_id, status="observed")
+        if any(is_supplement(item) and kind in item.types for item in kept):
+            # 補いの表も数に使ったので、その出典も指標の出典に載せる（件数の指標に分母はないので、2つ目の出典の欄に入れる）
+            base["denominator_source_id"] = supplement_src
         for muni in index[0]:
             insert_observation(conn, entity_id=muni, value=float(by_muni.get(muni, 0)), **base)
         for pref in sorted({m[5:7] for m in index[0]}):

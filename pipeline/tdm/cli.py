@@ -573,7 +573,7 @@ def _ingest_other_sources(conn, paths: Paths, sources: dict, catalog: dict,
             elif kind == "soumu_settlement":
                 result[key] = soumu_finance.ingest_settlement(conn, files, src, catalog, period, prefs)
             else:
-                result[key] = soumu_finance.ingest_tax_collection(conn, files[0], src, catalog, period, prefs)
+                result[key] = soumu_finance.ingest_tax_collection(conn, files[0], src, catalog, period, prefs, cfg)
         elif kind in ("land_use_cells", "urban_land_use_cells", "farmland_areas", "vegetation_areas"):
             result[key] = derived_towns.ingest_cells(conn, files[0], src, catalog, cfg, prefs,
                                                      town_keys(boundary_version))
@@ -668,7 +668,12 @@ def _ingest_other_sources(conn, paths: Paths, sources: dict, catalog: dict,
     if cultural:
         key, path, src = cultural
         gaz = {**national, "13": gazetteers} if gazetteers else national
-        result[key] = cultural_properties.ingest(conn, path, src, catalog, boundary_version, prefs, gaz)
+        # データベースにまだない重要伝統的建造物群保存地区を補う表（#269）
+        supplement = cultural_properties.read_supplement()
+        extra_src = (register_source(conn, "cultural_properties_supplement", cultural_properties.SUPPLEMENT_SOURCE,
+                                     [cultural_properties.SUPPLEMENT]) if supplement else None)
+        result[key] = cultural_properties.ingest(conn, path, src, catalog, boundary_version, prefs, gaz,
+                                                 supplement, extra_src)
     return result
 
 
