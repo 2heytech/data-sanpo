@@ -1348,13 +1348,13 @@ NURSERIES = [
 
 def _write_nurseries(directory: Path) -> Path:
     from .xlsx import write_sheet
-    d = directory / "tokyo_nurseries_2025"
+    d = directory / "tokyo_nurseries_2026"
     d.mkdir(parents=True, exist_ok=True)
-    rows = [["社会福祉施設等一覧（令和7年10月1日時点）"], [],
+    rows = [["社会福祉施設等一覧（令和8年5月1日時点）"], [],
             ["設置", "施設名", "郵便番号", None, None, "所在地", "電話番号", None, None, None, None, "認可定員"]]
     for founder, name, address, cap, code in NURSERIES:
         rows.append([founder, name, "100", "-", "0000", address, "03", "-", "0000", "-", "0000", cap, code])
-    path = d / "shisetsu_2025.xlsx"
+    path = d / "shisetsu_2026.xlsx"
     write_sheet(path, rows, "認可保育所")
     return path
 
@@ -1632,7 +1632,7 @@ def _write_tax(directory: Path, year: int, rnd: random.Random) -> Path:
 
 # 地方公共団体の主要財政指標一覧（総務省の Excel 形式）。1行目が題名、2行目が列名。団体コードは6桁（末尾は検査数字）。
 # (地域コード5桁, 団体名, 財政力指数, 経常収支比率, 実質公債費比率, 将来負担比率)
-FISCAL_YEARS = (2023, 2024)
+FISCAL_YEARS = (2023, 2024, 2025)
 FISCAL_ROWS = [
     ("01100", "札幌市", 0.70, 98.0, 3.2, 22.2),      # 取り込まない都道府県
     ("13199", "サンプル区", 0.85, 77.6, -0.9, "-"),  # 実質公債費比率のマイナス・将来負担比率の「-」（将来負担なし）
@@ -1662,9 +1662,9 @@ SETTLEMENT_ROWS = [
 ]
 
 
-# 地方財政状況調査 市町村分 表06「市町村税の徴収実績」（e-Stat の CSV）。金額は千円。
+# 地方財政状況調査 市町村分 表06「市町村税の徴収実績」（e-Stat の CSV。2025年度は Excel だけ）。金額は千円。
 # (団体コード, 団体名, 団体区分, 入湯税の収入済額)。2023年度までは団体コードの先頭の0がない
-TAX_COLLECTION_YEARS = (2023, 2024)
+TAX_COLLECTION_YEARS = (2023, 2024, 2025)
 TAX_COLLECTION_ROWS = [
     ("01100", "札幌市", "1", 371487),      # 取り込まない都道府県
     ("13199", "サンプル区", "2", 8000),
@@ -1678,6 +1678,8 @@ TAX_COLLECTION_HEAD = ["決算年度", "業務コード", "団体コード ", "�
                        "004:調定済額・3列のうち標準税率超過調定額", "005:調定済額・3列のうち徴収猶予に係る調定済額",
                        "006:収入済額・現年課税分", "007:収入済額・滞納繰越分", "008:収入済額・合計",
                        "009:収入済額・8列のうち標準税率超過収入済額", "010:（参考）不納欠損額"]
+TAX_COLLECTION_EXCEL_HEAD = ["決算年度", "業務コード", "表番号", "行番号", "団体コード", "団体名", "団体区分", "特定被災団体",
+                             "管轄団体コード"] + [f"列{i:03d}" for i in range(1, 11)]
 
 
 def tax_collection_value(year: int, code: str) -> int:
@@ -1701,9 +1703,24 @@ def _write_tax_collection(directory: Path) -> dict[str, Path]:
                         + [str(v), "0", str(v), "0", "0", str(v), "0", str(v), "0", "0"])
             rows.append([str(year), "61", code6, pref, name, kind, "06", "市町村税の徴収実績", "28", "事業所税"] + ["9"] * 10)
         rows.insert(4, TAX_COLLECTION_HEAD)   # 途中に列名の行が挟まる
-        path = d / f"tax_collection_{year}.csv"
-        with path.open("w", encoding="cp932", newline="") as f:
-            csv.writer(f).writerows(rows)
+        if year >= 2025:
+            # Excel（2025年度決算から）。行名称・県名・表名称の列がなく、値の列名は「列001」〜。題名の行のあとに列名。
+            # 数値のセルは数値。2つのシートに分かれ、2つ目にも列名の行がある
+            from .xlsx import write_sheets
+
+            def excel_row(r):
+                if r is TAX_COLLECTION_HEAD:
+                    return TAX_COLLECTION_EXCEL_HEAD
+                r = [r[0], r[1], r[6], r[8], r[2], r[4], r[5], "", ""] + r[10:]
+                return [float(c) if c.isdigit() else c for c in r]
+            cells = [excel_row(r) for r in rows]
+            path = d / f"tax_collection_{year}.xlsx"
+            write_sheets(path, {"表6_1": [["市町村税の徴収実績"], *cells[:6]],
+                                "表6_2": [["市町村税の徴収実績"], TAX_COLLECTION_EXCEL_HEAD, *cells[6:]]})
+        else:
+            path = d / f"tax_collection_{year}.csv"
+            with path.open("w", encoding="cp932", newline="") as f:
+                csv.writer(f).writerows(rows)
         out[f"soumu_tax_collection_{year}"] = path
     return out
 
@@ -1779,12 +1796,13 @@ AREA_ROWS = [
     ("14199", "神奈川県", "", "(みほん市)中区", 21.74, ""),
 ]
 AREA_FILES = {"2020-10-01": ("gsi_area_2020", "R1_R5_mencho.csv", "令和2年10月1日", "cp932"),
-              "2025-10-01": ("gsi_area_2025", "R8_07_mencho.csv", "令和7年10月1日", "utf-8-sig")}
+              "2025-10-01": ("gsi_area_2025", "R8_07_mencho.csv", "令和7年10月1日", "utf-8-sig"),
+              "2026-10-01": ("gsi_area_2026", "R8_10_mencho.csv", "令和8年10月1日", "utf-8-sig")}
 
 
 def area_value(period: str, code: str) -> float | None:
     base = next((r[4] for r in AREA_ROWS if r[0] == code), None)
-    return None if base is None else round(base + (0.01 if period == "2025-10-01" else 0), 2)
+    return None if base is None else round(base + {"2025-10-01": 0.01, "2026-10-01": 0.02}.get(period, 0), 2)
 
 
 def _write_gsi_area(directory: Path) -> dict[str, Path]:
@@ -2253,8 +2271,8 @@ def _write_cfa_childcare(directory: Path) -> Path:
 
 # 公立学校一覧（東京都教育委員会の CSV 形式、cp932）と位置参照情報（街区レベル）。
 # (学校番号, 学校種別, 設置者, 学校名, 住所, 掲載年度, 想定)
-# 使うのは東京都オープンデータカタログに載っている令和5年度分だけ（sources.toml の tokyo_schools_2023）。
-SCHOOL_YEARS = (2023,)
+# 使うのは東京都オープンデータカタログに載っている令和5年度・令和7年度分だけ（sources.toml の tokyo_schools_2023・2025）。
+SCHOOL_YEARS = (2023, 2025)
 SCHOOLS = [
     ("990010", "elementary", "サンプル区", "見本", "見本町1-2", SCHOOL_YEARS, "街区"),
     ("990020", "elementary", "サンプル区", "見本第二", "見本町1-99", SCHOOL_YEARS, "町丁目"),

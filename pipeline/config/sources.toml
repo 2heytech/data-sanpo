@@ -3540,7 +3540,7 @@ redistributable = true
 
 # 公立小学校・中学校・義務教育学校の児童・生徒数（東京都教育委員会「東京都公立学校一覧」、各年度5月1日現在）。
 # 1年度に6ファイル（学校種別ごとの一覧と住所）。形式は pipeline/tdm/ingest/tokyo_schools.py を参照。
-# 東京都オープンデータカタログ（CC BY 4.0）に載っている令和5年度分だけを使う。都教委のサイトにある
+# 東京都オープンデータカタログ（CC BY 4.0）に載っている令和5年度・令和7年度分だけを使う。都教委のサイトにある
 # ほかの年度はカタログに載っておらず、サイトの利用条件は転用を認めていないため使わない（docs/design-changes.md #70）。
 [tokyo_schools_2023]
 kind = "tokyo_schools"
@@ -3562,6 +3562,29 @@ redistributable = true
 "junior_high_address.csv" = "https://www.kyoiku.metro.tokyo.lg.jp/documents/d/kyoiku/chuugakkou-address_3"
 "compulsory_counts.csv" = "https://www.kyoiku.metro.tokyo.lg.jp/documents/d/kyoiku/gimu-ichiran_9"
 "compulsory_address.csv" = "https://www.kyoiku.metro.tokyo.lg.jp/documents/d/kyoiku/gimu-address_3"
+
+# 令和7年度（2025年5月1日現在）。カタログ t000021d2000000191 に載った（2026-12-18 確認）。ファイル名の付け方が
+# 令和5年度と違う（r7_ で始まる）。列の並びは令和5年度と同じ（小学校の一覧の列名を 2026-12-18 にカタログの CSV で確認）。
+[tokyo_schools_2025]
+kind = "tokyo_schools"
+school_year = 2025
+title = "令和7年度 公立学校統計調査報告書【東京都公立学校一覧】小学校・中学校・義務教育学校（2025年5月1日現在）"
+provider = "東京都教育委員会"
+url = "https://catalog.data.metro.tokyo.lg.jp/dataset/t000021d2000000191"
+files = ["*_counts.csv", "*_address.csv"]
+encoding = "cp932"
+license = "クリエイティブ・コモンズ 表示 4.0 国際（東京都オープンデータ利用規約）"
+license_url = "https://portal.data.metro.tokyo.lg.jp/terms/"
+attribution = "出典：東京都教育委員会「公立学校統計調査報告書【東京都公立学校一覧】」"
+modification_note = "学校ごとの児童・生徒数を、住所から求めた位置に表示して作成"
+redistributable = true
+[tokyo_schools_2025.download_files]
+"elementary_counts.csv" = "https://www.kyoiku.metro.tokyo.lg.jp/documents/d/kyoiku/r7_shougakkou_ichiran"
+"elementary_address.csv" = "https://www.kyoiku.metro.tokyo.lg.jp/documents/d/kyoiku/r7_shougakkou_address"
+"junior_high_counts.csv" = "https://www.kyoiku.metro.tokyo.lg.jp/documents/d/kyoiku/r7_chuugakkou_ichiran"
+"junior_high_address.csv" = "https://www.kyoiku.metro.tokyo.lg.jp/documents/d/kyoiku/r7_chuugakkou_address"
+"compulsory_counts.csv" = "https://www.kyoiku.metro.tokyo.lg.jp/documents/d/kyoiku/r7_gimu_ichiran"
+"compulsory_address.csv" = "https://www.kyoiku.metro.tokyo.lg.jp/documents/d/kyoiku/r7_gimu_address"
 
 # 住所から学校の位置を求めるための街区の代表点（国土交通省 位置参照情報、街区レベル 24.0a、2025年版）。
 # 2026-10-03 に GitHub Actions から取得して列名を確認した。サイトにはこのファイル自体は載せない。
@@ -4505,6 +4528,22 @@ attribution = "出典：総務省「地方公共団体の主要財政指標一�
 modification_note = "市区町村の財政力指数・経常収支比率・実質公債費比率・将来負担比率を抜き出して作成"
 redistributable = true
 
+[soumu_fiscal_2025]
+kind = "soumu_fiscal_indicators"
+fiscal_year = 2025
+title = "令和7年度 地方公共団体の主要財政指標一覧（全市町村の主要財政指標）"
+provider = "総務省"
+url = "https://www.soumu.go.jp/iken/zaisei/02zaisei07_04000143.html"
+download_url = "https://www.soumu.go.jp/main_content/001105490.xlsx"
+download_filename = "fiscal_2025.xlsx"
+files = ["fiscal_2025.xlsx"]
+cache = true
+license = "政府標準利用規約（第2.0版）"
+license_url = "https://www.soumu.go.jp/menu_kyotsuu/policy/tyosaku.html"
+attribution = "出典：総務省「地方公共団体の主要財政指標一覧」"
+modification_note = "市区町村の財政力指数・経常収支比率・実質公債費比率・将来負担比率を抜き出して作成"
+redistributable = true
+
 [soumu_fiscal_2024]
 kind = "soumu_fiscal_indicators"
 fiscal_year = 2024
@@ -4694,8 +4733,29 @@ redistributable = true
 # 入湯税の収入額（総務省「地方財政状況調査」市町村分 表06「市町村税の徴収実績」、e-Stat の CSV）。1年度1ファイル。
 # 全国の市町村・特別区・一部事務組合の全税目が1つの CSV（約6MB）にあるので、取得するときに行名称が「入湯税」の行だけを残す。
 # 決算の値は変わらないので取得済みのファイルを使う（cache）。statInfId は e-Stat の一覧（調査年月 = 決算年度の翌年）で
-# 2026-10-18 に確認。2015〜2019年度は CSV が2つに分かれていて、入湯税は1つ目（2つ目は後期高齢者医療保険料の行だけ）。
+# 2026-10-18 に確認（2025年度は 2026-11-27 公開、2026-12-18 に確認）。2015〜2019年度はファイルが2つに分かれていて、
+# 入湯税は1つ目（2つ目は後期高齢者医療保険料の行だけ）。2025年度は CSV がなく Excel だけ（行は絞らずに置く）で、
+# 2つのファイルに行番号で分かれている（1つ目 000040531850 は行番号 01〜20 だけ）ので、2つ目を使う。
+# Excel には行名称の列がなく、値の列名も「列001」〜なので、行番号（CSV の年度の入湯税の行番号）と列を指定する。
 # 形式は pipeline/tdm/ingest/soumu_finance.py を参照。
+[soumu_tax_collection_2025]
+kind = "soumu_tax_collection"
+fiscal_year = 2025
+item_rows = { "入湯税" = "27" }
+value_column = "列008"
+title = "地方財政状況調査 令和7年度（2025年度）決算 市町村分 06 市町村税の徴収実績"
+provider = "総務省"
+url = "https://www.e-stat.go.jp/stat-search/files?tstat=000001077755"
+download_url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040531851&fileKind=0"
+download_filename = "tax_collection_2025.xlsx"
+files = ["tax_collection_2025.xlsx"]
+cache = true
+license = "政府標準利用規約（第2.0版）"
+license_url = "https://www.e-stat.go.jp/terms-of-use"
+attribution = "出典：政府統計の総合窓口(e-Stat)（https://www.e-stat.go.jp/） 総務省「地方財政状況調査」"
+modification_note = "市区町村の入湯税の収入済額（合計）を抜き出し、百万円に直して作成。都道府県の値は県内の市区町村の合計"
+redistributable = true
+
 [soumu_tax_collection_2024]
 kind = "soumu_tax_collection"
 fiscal_year = 2024
@@ -4877,7 +4937,7 @@ modification_note = "市区町村の入湯税の収入済額（合計）を抜�
 redistributable = true
 
 # 全国都道府県市区町村別面積調（国土地理院）。時点ごとに面積と備考の列がある CSV。2020年10月1日（令和元年〜令和5年の CSV、
-# 浜松市の再編前の区がある）と2025年10月1日（令和6年4月以降の CSV、再編後の区）。令和6年4月以降の CSV は四半期ごとに
+# 浜松市の再編前の区がある）と2025年10月1日・2026年10月1日（令和6年4月以降の CSV、再編後の区）。令和6年4月以降の CSV は四半期ごとに
 # 新しい時点の列が足され、ファイル名も変わるので、取得済みのファイルを使う（cache）。www.gsi.go.jp は古い TLS の
 # 再ネゴシエーションが必要（fetch.py の download が自動で切り替える）
 [gsi_area_2020]
@@ -4910,6 +4970,22 @@ license = "国土地理院コンテンツ利用規約（公共データ利用規
 license_url = "https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html"
 attribution = "出典：国土地理院「全国都道府県市区町村別面積調」"
 modification_note = "2025年10月1日時点の市区町村・都道府県の面積を抜き出して作成"
+redistributable = true
+
+[gsi_area_2026]
+kind = "gsi_area"
+period = "2026-10-01"
+column = "令和8年10月1日"
+title = "全国都道府県市区町村別面積調（令和6年4月以降）"
+provider = "国土地理院"
+url = "https://www.gsi.go.jp/KOKUJYOHO/OLD-MENCHO-title.htm"
+download_url = "https://www.gsi.go.jp/KOKUJYOHO/MENCHO/backnumber/R8_10_mencho.csv"
+files = ["R8_10_mencho.csv"]
+cache = true
+license = "国土地理院コンテンツ利用規約（公共データ利用規約（第1.0版）（PDL1.0））"
+license_url = "https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html"
+attribution = "出典：国土地理院「全国都道府県市区町村別面積調」"
+modification_note = "2026年10月1日時点の市区町村・都道府県の面積を抜き出して作成"
 redistributable = true
 
 # 就学援助実施状況等調査（文部科学省）の市町村別実施状況。都道府県ごとの PDF の「就学援助率」の欄（前の年度の値、
@@ -5437,17 +5513,19 @@ attribution = "出典：総務省「第51回衆議院議員総選挙・最高裁
 modification_note = "都道府県別の有権者数・投票者数から投票率を算出して作成"
 redistributable = true
 
-# 認可保育所の一覧（東京都福祉局「社会福祉施設等一覧」、令和7年10月1日時点）。東京都オープンデータカタログ
-# t000054d0000000374（CC BY）。xlsx のシート「認可保育所」を使う。形式は pipeline/tdm/ingest/tokyo_nurseries.py を参照。
-[tokyo_nurseries_2025]
+# 認可保育所の一覧（東京都福祉局「社会福祉施設等一覧」、令和8年5月1日時点）。東京都オープンデータカタログ
+# t000054d0000000405（CC BY）。xlsx のシート「認可保育所」を使う。形式は pipeline/tdm/ingest/tokyo_nurseries.py を参照。
+# 一覧は半年ごとに作り直されるので、最新の時点の1つだけを使う（前は令和7年10月1日時点の t000054d0000000374）。
+# 福祉局のサイトにある令和8年10月1日時点は、カタログに載ってから使う（2026-12-18 時点でカタログになし）。
+[tokyo_nurseries_2026]
 kind = "tokyo_nurseries"
-period = "2025-10-01"
-title = "社会福祉施設等一覧（令和7年10月1日時点） 認可保育所"
+period = "2026-05-01"
+title = "社会福祉施設等一覧（令和8年5月1日時点） 認可保育所"
 provider = "東京都福祉局"
-url = "https://catalog.data.metro.tokyo.lg.jp/dataset/t000054d0000000374"
-download_url = "https://www.fukushi.metro.tokyo.lg.jp/documents/d/fukushi/202510-2-1-xlsx"
-download_filename = "shisetsu_2025.xlsx"
-files = ["shisetsu_2025.xlsx"]
+url = "https://catalog.data.metro.tokyo.lg.jp/dataset/t000054d0000000405"
+download_url = "https://www.fukushi.metro.tokyo.lg.jp/documents/d/fukushi/202605-2-1-xlsx"
+download_filename = "shisetsu_2026.xlsx"
+files = ["shisetsu_2026.xlsx"]
 license = "クリエイティブ・コモンズ 表示 4.0 国際（東京都オープンデータ利用規約）"
 license_url = "https://portal.data.metro.tokyo.lg.jp/terms/"
 attribution = "出典：東京都福祉局「社会福祉施設等一覧」"
@@ -6426,7 +6504,7 @@ attribution = "出典：国立教育政策研究所「全国学力・学習状�
 modification_note = "都道府県（公立）の教科ごとの平均正答率を抜き出して作成"
 redistributable = true
 
-# 中学校の生徒数（文部科学省「学校基本調査」令和7年度 市町村別学年別生徒数 計・国立・公立・私立、e-Stat）。
+# 中学校の生徒数（文部科学省「学校基本調査」令和7・8年度 市町村別学年別生徒数 計・国立・公立・私立、e-Stat）。
 # 学校の所在地で数える。形式は pipeline/tdm/ingest/estat_school_basic.py を参照。
 [estat_school_basic_2025]
 kind = "estat_school_basic"
@@ -6447,6 +6525,26 @@ redistributable = true
 "national.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040393499"
 "public.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040393500"
 "private.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040393501"
+
+[estat_school_basic_2026]
+kind = "estat_school_basic"
+period = "2026-05-01"
+title = "学校基本調査 令和8年度 中学校 市町村別学年別生徒数（計・国立・公立・私立）"
+provider = "文部科学省"
+url = "https://www.e-stat.go.jp/stat-search/files?toukei=00400001&tstat=000001011528"
+files = ["total.xlsx", "national.xlsx", "public.xlsx", "private.xlsx"]
+cache = true
+license = "政府標準利用規約（第2.0版）"
+license_url = "https://www.e-stat.go.jp/terms-of-use"
+attribution = "出典：政府統計の総合窓口(e-Stat)（https://www.e-stat.go.jp/） 文部科学省「学校基本調査」"
+modification_note = "区市町村別の中学校の生徒数（国立・公立・私立）から割合を算出して作成"
+redistributable = true
+
+[estat_school_basic_2026.download_files]
+"total.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040547094"
+"national.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040547095"
+"public.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040547096"
+"private.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040547097"
 
 # 小学校・中学校の学級数と児童・生徒数（文部科学省「学校基本調査」市町村別集計の「市町村別編制方式別学級数 計」と
 # 「市町村別学級編制方式別児童（生徒）数 計」、各年度5月1日現在、e-Stat）。編制方式（単式・複式・特別支援学級）別。
@@ -6527,6 +6625,25 @@ files = ["classes.xlsx", "pupils.xlsx"]
 "classes.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040393455"
 "pupils.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040393445"
 
+[estat_school_classes_elementary_2026]
+kind = "estat_school_classes"
+school = "elementary"
+period = "2026-05-01"
+title = "学校基本調査 令和8年度 小学校 市町村別編制方式別学級数・市町村別学級編制方式別児童数（計）"
+provider = "文部科学省"
+url = "https://www.e-stat.go.jp/stat-search/files?toukei=00400001&tstat=000001011528"
+cache = true
+license = "政府標準利用規約（第2.0版）"
+license_url = "https://www.e-stat.go.jp/terms-of-use"
+attribution = "出典：政府統計の総合窓口(e-Stat)（https://www.e-stat.go.jp/） 文部科学省「学校基本調査」"
+redistributable = true
+modification_note = "区市町村別の小学校の学級数・児童数（編制方式別）から、1学級あたりの人数と特別支援学級の児童の割合を算出して作成"
+files = ["classes.xlsx", "pupils.xlsx"]
+
+[estat_school_classes_elementary_2026.download_files]
+"classes.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040546993"
+"pupils.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040547001"
+
 [estat_school_classes_junior_high_2022]
 kind = "estat_school_classes"
 school = "junior_high"
@@ -6603,6 +6720,25 @@ files = ["classes.xlsx", "pupils.xlsx"]
 "classes.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040393484"
 "pupils.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040393474"
 
+[estat_school_classes_junior_high_2026]
+kind = "estat_school_classes"
+school = "junior_high"
+period = "2026-05-01"
+title = "学校基本調査 令和8年度 中学校 市町村別編制方式別学級数・市町村別学級編制方式別生徒数（計）"
+provider = "文部科学省"
+url = "https://www.e-stat.go.jp/stat-search/files?toukei=00400001&tstat=000001011528"
+cache = true
+license = "政府標準利用規約（第2.0版）"
+license_url = "https://www.e-stat.go.jp/terms-of-use"
+attribution = "出典：政府統計の総合窓口(e-Stat)（https://www.e-stat.go.jp/） 文部科学省「学校基本調査」"
+redistributable = true
+modification_note = "区市町村別の中学校の学級数・生徒数（編制方式別）から、1学級あたりの人数と特別支援学級の生徒の割合を算出して作成"
+files = ["classes.xlsx", "pupils.xlsx"]
+
+[estat_school_classes_junior_high_2026.download_files]
+"classes.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040547090"
+"pupils.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040547098"
+
 # 高等学校（全日制・定時制）の卒業後の状況（文部科学省「学校基本調査」市町村別集計「市町村別状況別卒業者数 計 計」）。
 # 各年度の調査は、その年の3月の卒業者。学校の所在地で数える。
 [estat_school_progress_2022]
@@ -6672,6 +6808,23 @@ files = ["progress.xlsx"]
 
 [estat_school_progress_2025.download_files]
 "progress.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040393642"
+
+[estat_school_progress_2026]
+kind = "estat_school_progress"
+period = "2026-03-31"
+title = "学校基本調査 令和8年度 卒業後の状況調査（高等学校 全日制・定時制） 市町村別状況別卒業者数（計）"
+provider = "文部科学省"
+url = "https://www.e-stat.go.jp/stat-search/files?toukei=00400001&tstat=000001011528"
+cache = true
+license = "政府標準利用規約（第2.0版）"
+license_url = "https://www.e-stat.go.jp/terms-of-use"
+attribution = "出典：政府統計の総合窓口(e-Stat)（https://www.e-stat.go.jp/） 文部科学省「学校基本調査」"
+redistributable = true
+modification_note = "区市町村別の高等学校の卒業者数と、大学等進学者・専修学校（専門課程）進学者・就職者等から割合を算出して作成"
+files = ["progress.xlsx"]
+
+[estat_school_progress_2026.download_files]
+"progress.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=0&statInfId=000040547642"
 
 # 住宅・土地統計調査（総務省統計局、各回10月1日現在）の市区町村別。市・区と人口1万5千人以上の町村だけ。
 # 形式は pipeline/tdm/ingest/estat_housing.py を参照（2026-10-10 に GitHub Actions から取得して確認）。
