@@ -668,7 +668,12 @@ def _ingest_other_sources(conn, paths: Paths, sources: dict, catalog: dict,
     if cultural:
         key, path, src = cultural
         gaz = {**national, "13": gazetteers} if gazetteers else national
-        result[key] = cultural_properties.ingest(conn, path, src, catalog, boundary_version, prefs, gaz)
+        # データベースにまだない重要伝統的建造物群保存地区を補う表（#269）
+        supplement = cultural_properties.read_supplement()
+        extra_src = (register_source(conn, "cultural_properties_supplement", cultural_properties.SUPPLEMENT_SOURCE,
+                                     [cultural_properties.SUPPLEMENT]) if supplement else None)
+        result[key] = cultural_properties.ingest(conn, path, src, catalog, boundary_version, prefs, gaz,
+                                                 supplement, extra_src)
     return result
 
 
