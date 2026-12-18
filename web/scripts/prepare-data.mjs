@@ -4,6 +4,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bundleValueSummaries, updateManifest } from "./value-summaries.mjs";
 
 const webDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const releasesDir = resolve(webDir, "../data/releases");
@@ -40,6 +41,11 @@ const publicData = join(webDir, "public/data");
 rmSync(publicData, { recursive: true, force: true });
 mkdirSync(publicData, { recursive: true });
 cpSync(source, join(publicData, manifest.release_id), { recursive: true });
+// 凡例と都道府県の値を指標ごとに1ファイルにまとめる（公開ファイルの数を減らす。設計変更記録 #272）
+const releaseDir = join(publicData, manifest.release_id);
+const bundled = bundleValueSummaries(releaseDir);
+writeFileSync(join(releaseDir, "manifest.json"), JSON.stringify(updateManifest(manifest, releaseDir, bundled)));
+console.log(`凡例と都道府県の値 ${bundled.removed.length} ファイルを、指標ごとの ${bundled.written.length} ファイルにまとめました`);
 
 const isFixture = manifest.release_id === "dev-fixture";
 // 都道府県を絞って作ったプレビュー（Actions の prefectures を指定）。公開（deploy=true）は全国でしか動かない
