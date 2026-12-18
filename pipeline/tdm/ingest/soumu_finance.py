@@ -20,6 +20,8 @@
    団体コードは6桁（2023年度までは先頭の0がない5桁）。団体区分は 1 政令指定都市・2 特別区・3 中都市・4 小都市・
    5 町村・8 中核市・9 施行時特例市が市区町村で、6・7 は一部事務組合・広域連合、空欄は全国の合計の行。金額は千円。
    0 は課税していない・収入がなかった団体（欠測ではない）。取得するときに行名称が「入湯税」の行だけを残している。
+   2025年度決算（2026-11-27 公開）は e-Stat に CSV がなく Excel だけなので、Excel のシートを同じ列名で読む
+   （行は絞らずに置く）。
 
 指標（definition の fiscal_column / settlement_column / tax_item で選ぶ）:
   fiscal_column: 主要財政指標の列の値をそのまま入れる（都道府県の値は合計できないので出さない）
@@ -222,13 +224,39 @@ def _insert_per_capita(conn: sqlite3.Connection, entity_id: str, values: dict, t
             insert_observation(conn, value=amount / population * d.get("scale", 1), status="derived", **obs)
 
 
+def _tax_collection_rows(path: Path) -> list[list[str]]:
+    """徴収実績の表の行（文字列）。CSV と、2025年度決算からの Excel（e-Stat に CSV がない）の両方。Excel は全シートを
+    つなげ、列名の行（「団体コード」のある行）より前の題名などの行は除く。数値のセルは整数なら整数の文字にする。"""
+    if path.suffix.lower() != ".xlsx":
+        with path.open(encoding="cp932", errors="replace", newline="") as f:
+            return list(csv.reader(f))
+    from ..xlsx import read_sheet, sheet_names
+
+    def text(c) -> str:
+        if isinstance(c, float):
+            return str(int(c)) if c.is_integer() else str(c)
+        return "" if c is None else str(c)
+
+    rows: list[list[str]] = []
+    for i in range(len(sheet_names(path))):
+        sheet = [[text(c) for c in r] for r in read_sheet(path, i)]
+        at = next((j for j, r in enumerate(sheet[:30]) if any(c.strip() == "団体コード" for c in r)), None)
+        if at is not None:
+            rows += sheet[at:] if not rows else sheet[at + 1:]
+    if not rows:
+        raise ValueError(f"{path.name}: 「団体コード」の列名の行がありません")
+    return rows
+
+
 def read_tax_collection(path: Path, item: str, prefs: list[str]) -> dict[str, float | None]:
-    """徴収実績の CSV から、税目 item の収入済額の合計。地域コード5桁 → 千円（空欄は None）。"""
-    with path.open(encoding="cp932", errors="replace", newline="") as f:
-        rows = list(csv.reader(f))
+    """徴収実績の表から、税目 item の収入済額の合計。地域コード5桁 → 千円（空欄は None）。"""
+    rows = _tax_collection_rows(path)
     header = [c.strip() for c in rows[0]]
-    c_code, c_kind, c_item = header.index("団体コード"), header.index("団体区分"), header.index("行名称")
-    c_value = next(j for j, h in enumerate(header) if h.endswith(TAX_COLLECTED))
+    try:
+        c_code, c_kind, c_item = header.index("団体コード"), header.index("団体区分"), header.index("行名称")
+        c_value = next(j for j, h in enumerate(header) if h.endswith(TAX_COLLECTED))
+    except (ValueError, StopIteration) as e:
+        raise ValueError(f"{path.name}: 徴収実績の列が見つかりません。列名: {header[:20]}") from e
     out: dict[str, float | None] = {}
     for r in rows[1:]:
         if len(r) <= c_value or r[c_item].strip() != item or r[c_kind].strip() not in MUNICIPAL_KINDS:
