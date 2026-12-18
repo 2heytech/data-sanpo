@@ -39,6 +39,15 @@ export interface Article {
 
 export const ARTICLES: Article[] = [
   {
+    slug: "preservation-districts",
+    title: "古い町並みが最も多いまちはどこ？：重要伝統的建造物群保存地区の数ランキング",
+    description: "昔の町並みを国が選ぶ重要伝統的建造物群保存地区は、石川県金沢市・山口県萩市と、区を合わせた京都市が4地区で最多です。都道府県では石川県と長野県が8地区。最初の選定から50年の美保関まで見ます。",
+    published: "2026-12-25",
+    theme: "travel",
+    indicators: ["preservation_districts"],
+    mapHref: "/map/?i=preservation_districts&a=muni-17201&l=municipality",
+  },
+  {
     slug: "households-increase-2025",
     title: "人口が減っても世帯が増えた都道府県はいくつ？：2025年国勢調査の世帯数ランキング",
     description: "2025年国勢調査で世帯の数が2020年より増えた都道府県は33。人口も増えたのは東京都だけで、32府県は人口が減っても世帯が増えました。増え方1位の沖縄県、人口が7%減った山形県、世帯の人数が増えた13市区町村も見ます。",
