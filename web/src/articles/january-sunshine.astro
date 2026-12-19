@@ -1,0 +1,155 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import ArticleWeather from "../components/ArticleWeather.astro";
+import { check, weatherMonthValue, weatherRanking, weatherStation, weatherValue } from "../lib/articleData";
+import { articleBySlug } from "../lib/articles";
+import { loadPlace } from "../lib/data";
+import { formatNumber } from "../lib/format";
+import type { WeatherFile, WeatherStation } from "../lib/types";
+
+const SLUG = "january-sunshine";
+const SUN = "sunshine_normal";
+const JAN = 1;
+const KIRYU = weatherStation("wx-42266", "桐生");
+const NASUKARASUYAMA = weatherStation("wx-41247", "那須烏山");
+const SANO = weatherStation("wx-41361", "佐野");
+const ISESAKI = weatherStation("wx-42302", "伊勢崎");
+const KUMAGAYA = weatherStation("wx-43056", "熊谷");
+const NERIMA = weatherStation("wx-44071", "練馬");
+const KAWAGUCHIKO = weatherStation("wx-49251", "河口湖");
+const SUKAYU = weatherStation("wx-31482", "酸ケ湯");
+const HACHIMANTAI = weatherStation("wx-32266", "八幡平");
+const HIJIORI = weatherStation("wx-35216", "肘折");
+const MAEBASHI = weatherStation("wx-42251", "前橋");
+const UTSUNOMIYA = weatherStation("wx-41277", "宇都宮");
+const KOFU = weatherStation("wx-49142", "甲府");
+const SHIZUOKA = weatherStation("wx-50331", "静岡");
+const AKITA = weatherStation("wx-32402", "秋田");
+const AOMORI = weatherStation("wx-31312", "青森");
+// 都道府県庁のある市の観測所（気象台など。高知市は2地点。snowfall-normals と同じ）
+const CAPITALS = ["wx-14163", "wx-31312", "wx-33431", "wx-34392", "wx-32402", "wx-35426", "wx-36127", "wx-40201", "wx-41277", "wx-42251",
+  "wx-43241", "wx-45212", "wx-44132", "wx-46106", "wx-54232", "wx-55102", "wx-56227", "wx-57066", "wx-49142", "wx-48156", "wx-52586",
+  "wx-50331", "wx-51106", "wx-53133", "wx-60216", "wx-61286", "wx-62078", "wx-63518", "wx-64036", "wx-65042", "wx-69122", "wx-68132",
+  "wx-66408", "wx-67437", "wx-81286", "wx-71106", "wx-72086", "wx-73166", "wx-74181", "wx-74182", "wx-82182", "wx-85142", "wx-84496",
+  "wx-86141", "wx-83216", "wx-87376", "wx-88317", "wx-91197"];
+// 関東地方（茨城・栃木・群馬・埼玉・千葉・東京・神奈川）の市区町村
+const KANTO = /^muni-(0[89]|1[0-4])/;
+
+const jan = (s: WeatherStation | null) => weatherMonthValue(s, SUN, JAN);
+// 本文で書く観測所の市町村: 桐生は桐生市、酸ケ湯は青森市、八幡平は鹿角市、肘折は大蔵村
+check([[KIRYU, "muni-10203"], [SUKAYU, "muni-02201"], [HACHIMANTAI, "muni-05209"], [HIJIORI, "muni-06365"]].every(([s, id]) => (s as WeatherStation | null)?.municipality_id === id),
+  "桐生・酸ケ湯・八幡平・肘折の市町村が本文と合いません");
+const h = (v: number | null) => (v === null ? "—" : `${formatNumber(v, 0)}時間`);
+const stations = ((loadPlace("weather_normals") as WeatherFile | null)?.stations ?? []).filter((s) => jan(s) !== null);
+
+// 書き出し: 1位は桐生で223時間（1日平均7時間あまり）。上位13のうち12が関東地方、残る1つは河口湖。最も短いのは酸ケ湯の12時間
+const top = weatherRanking(SUN, 13, [], { month: JAN });
+check(top[0]?.station.id === KIRYU?.id && top[0]?.value === 223 && top[1]?.value !== 223, "1月の日照時間の1位が桐生（223時間）だけではありません");
+check(top[0] !== undefined && top[0].value / 31 > 7 && top[0].value / 31 < 7.5, "桐生の1月の日照時間が1日平均7時間あまりではありません");
+check(top.length === 13 && top[12]?.rank === 13 && top.filter((r) => KANTO.test(r.station.municipality_id)).length === 12
+  && top.some((r) => r.station.id === KAWAGUCHIKO?.id), "上位13のうち12が関東地方で、残りが河口湖、ではありません");
+const low = weatherRanking(SUN, 7, [], { month: JAN, order: "low" });
+// 酸ケ湯・八幡平・肘折は標高300m以上の東北（青森・岩手・山形）の観測所。酸ケ湯と肘折は年間の降雪量の1・2位
+check([SUKAYU, HACHIMANTAI, HIJIORI].every((s) => (s?.altitude_m ?? 0) >= 300 && /^muni-0[2-7]/.test(s?.municipality_id ?? "")), "酸ケ湯・八幡平・肘折が東北の標高300m以上の観測所ではありません");
+check(weatherRanking("snowfall_normal", 2).map((r) => r.station.id).join() === [SUKAYU, HIJIORI].map((s) => s?.id).join(), "年間の降雪量の1・2位が酸ケ湯・肘折ではありません");
+check(low[0]?.station.id === SUKAYU?.id && low[0]?.value === 12 && low[1]?.station.id === HACHIMANTAI?.id && low[2]?.station.id === HIJIORI?.id,
+  "1月の日照時間が短い1〜3位が酸ケ湯（12時間）・八幡平・肘折ではありません");
+check(low[6]?.rank === 6 && low.every((r) => r.value <= 25), "短い方の表の7件目が6位の25時間以下ではありません");
+// 桐生は1月が1年でいちばん長く、年間の日照時間では31位
+const kiryuMonths = KIRYU?.monthly[SUN] ?? [];
+check(kiryuMonths.every((v, i) => i === 0 || v === null || (v as number) < (jan(KIRYU) ?? 0)), "桐生の日照時間が1月に最も長くありません");
+const yearRank = weatherRanking(SUN, 2000).find((r) => r.station.id === KIRYU?.id)?.rank;
+check(yearRank === 31, "桐生の年間の日照時間が31位ではありません");
+// 2位は那須烏山、3位は佐野と伊勢崎（同じ時間）
+check(top[1]?.station.id === NASUKARASUYAMA?.id && top[1]?.rank === 2, "2位が那須烏山ではありません");
+check([SANO, ISESAKI].every((s) => top.some((r) => r.station.id === s?.id && r.rank === 3)) && jan(SANO) === jan(ISESAKI), "3位が佐野と伊勢崎の同じ時間ではありません");
+// 1月がいちばん長い観測所は56。福島県の1か所を除き、関東地方・山梨県・静岡県
+const janTop = stations.filter((s) => (s.monthly[SUN] ?? []).every((v) => v === null || v <= (jan(s) ?? 0)));
+check(janTop.length === 56, "1月の日照時間が1年でいちばん長い観測所が56ではありません");
+check(janTop.filter((s) => !(KANTO.test(s.municipality_id) || /^muni-(19|22)/.test(s.municipality_id))).every((s) => s.municipality_id.startsWith("muni-07"))
+  && janTop.filter((s) => s.municipality_id.startsWith("muni-07")).length === 1, "1月がいちばん長い観測所が、福島県の1か所を除き関東・山梨・静岡、ではありません");
+// 1月に200時間以上は51か所
+const over200 = stations.filter((s) => (jan(s) ?? 0) >= 200).length;
+check(over200 === 51, "1月の日照時間が200時間以上の観測所が51ではありません");
+// 統計の期間: 練馬は2013〜2020年、那須烏山は2009〜2020年
+check(NERIMA?.years[SUN]?.slice(0, 2).join() === "2013,2020" && NASUKARASUYAMA?.years[SUN]?.slice(0, 2).join() === "2009,2020", "練馬・那須烏山の統計の期間が本文と合いません");
+
+// 都道府県庁のある市: 1位前橋、2位宇都宮、3位甲府、4位静岡。最も短いのは秋田、その次が青森。前橋は秋田の5倍以上
+const capitals = CAPITALS.map((id) => stations.find((s) => s.id === id)).filter((s): s is WeatherStation => !!s)
+  .sort((a, b) => (jan(b) ?? 0) - (jan(a) ?? 0));
+check(capitals.slice(0, 4).map((s) => s.id).join() === [MAEBASHI, UTSUNOMIYA, KOFU, SHIZUOKA].map((s) => s?.id).join(), "都道府県庁のある市の1〜4位が前橋・宇都宮・甲府・静岡ではありません");
+check(capitals.slice(-2).map((s) => s.id).join() === [AOMORI, AKITA].map((s) => s?.id).join(), "都道府県庁のある市で短いのが秋田・青森ではありません");
+check((jan(MAEBASHI) ?? 0) > 5 * (jan(AKITA) ?? Infinity), "前橋が秋田の5倍以上ではありません");
+// 「データを地図で見る」（lib/articles.ts の mapHref）は桐生を選んだ日照時間の地図
+check(articleBySlug(SLUG)?.mapHref === `/map/?ws=${KIRYU?.id}&wx=${SUN}`, "記事の mapHref が桐生の日照時間の地図になっていません");
+---
+<Article slug={SLUG}>
+  <p>
+    1月の日照時間が最も長いのは、群馬県桐生市の桐生で、平年値は{h(jan(KIRYU))}です。1日に平均7時間あまり、日が照る計算です。
+    1月の日照時間が長い上位13か所のうち12か所は関東地方の観測所で、残る1か所も山梨県の河口湖でした。
+    最も短いのは青森市の酸ケ湯で、{h(jan(SUKAYU))}です。
+  </p>
+  <p>
+    日照時間は、直射日光が一定以上の強さで地面を照らした時間です。
+    ここでは気象庁の平年値（1991〜2020年の30年間の平均的な値）の、1月の値を観測所ごとに比べます。
+  </p>
+  <ArticleWeather element={SUN} month={JAN} also={SUN} n={13} expect={[KIRYU, NASUKARASUYAMA, SANO, ISESAKI, KUMAGAYA, NERIMA, KAWAGUCHIKO]}
+    caption="1月の日照時間が長い観測所（1991〜2020年の平年値）" />
+
+  <h2>桐生は、1月がいちばん晴れる</h2>
+  <p>
+    桐生では、1月の日照時間が1年でいちばん長くなります。年間の日照時間（{h(weatherValue(KIRYU, SUN))}）で比べると全国{formatNumber(yearRank ?? Number.NaN, 0)}位で、冬に特に晴れる観測所です。
+    2位は栃木県の那須烏山（{h(jan(NASUKARASUYAMA))}）、3位は栃木県の佐野と群馬県の伊勢崎（{h(jan(SANO))}）です。
+  </p>
+  <p>
+    1月が1年でいちばん日照時間の長い月になる観測所は{formatNumber(janTop.length, 0)}か所あり、福島県の1か所を除いて、関東地方・山梨県・静岡県の観測所です。
+    1月に200時間以上日が照る観測所は、{formatNumber(over200, 0)}か所あります。
+  </p>
+
+  <h2>冬の関東は、乾いた風で晴れる</h2>
+  <p>
+    冬は、大陸から北西の季節風が吹きます（気象庁「予報用語」）。
+    関東地方では、山を越えて吹く、乾燥した冷たい風を「空っ風」と呼びます（同）。
+    栃木県では、冬型の気圧配置になると平野部は晴れて空気が乾燥し、北西部の山の方では雪の降る日が多くなります（宇都宮地方気象台「栃木県の気候」）。
+    山を越える前に雪を降らせ、乾いた風になって吹き下ろすことが、関東の冬の晴れにつながっていると考えられます。
+  </p>
+
+  <h2>都道府県庁のある市では前橋</h2>
+  <p>
+    都道府県庁のある市の観測所で比べると、1位は前橋（{h(jan(MAEBASHI))}）、2位は宇都宮（{h(jan(UTSUNOMIYA))}）、3位は甲府（{h(jan(KOFU))}）、4位は静岡（{h(jan(SHIZUOKA))}）です。
+    最も短いのは秋田（{h(jan(AKITA))}）で、その次が青森（{h(jan(AOMORI))}）でした。
+    1月に日が照る時間は、前橋と秋田で5倍以上違います。
+  </p>
+
+  <h2>最も短いのは、雪の多い酸ケ湯</h2>
+  <p>
+    1月の日照時間が最も短いのは、青森市の酸ケ湯の{h(jan(SUKAYU))}で、桐生のおよそ{formatNumber(Math.round((jan(KIRYU) ?? Number.NaN) / (jan(SUKAYU) ?? Number.NaN)), 0)}分の1です。
+    2位は秋田県鹿角市の八幡平（{h(jan(HACHIMANTAI))}、標高{formatNumber(HACHIMANTAI?.altitude_m ?? Number.NaN, 0)}m）、3位は山形県大蔵村の肘折（{h(jan(HIJIORI))}）で、どれも東北の山あいの観測所です。
+    酸ケ湯と肘折は、1年の降雪量で全国1位と2位の観測所でもあります。
+    <ArticleLink slug="snowfall-normals">1年に17mの雪が降る酸ケ湯</ArticleLink>
+  </p>
+  <ArticleWeather element={SUN} month={JAN} order="low" also={SUN} n={7} expect={[SUKAYU, HACHIMANTAI, HIJIORI]}
+    caption="1月の日照時間が短い観測所（1991〜2020年の平年値）" />
+
+  <h2>1月の晴れは、関東に集まる</h2>
+  <p>
+    1月に最も日が照るのは桐生の{h(jan(KIRYU))}で、上位は関東地方の観測所が占めました。
+    同じ1月でも、雪の多い酸ケ湯では、日が照るのは1か月に{h(jan(SUKAYU))}だけです。
+    地図で観測所を選ぶと、月ごとの日照時間の平年値を見られます。元日の朝、近くの観測所の1月の晴れやすさを確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?ws=${KIRYU?.id ?? ""}&wx=${SUN}`}>日照時間を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>観測所1か所の値で、市区町村全体の平均ではありません。日照時間を観測している観測所だけで比べています。</li>
+    <li>平年値は1991〜2020年の平均的な値です。年によって、日照時間は平年値と大きく違うことがあります。</li>
+    <li>統計の期間が30年に満たない観測所もあります（練馬は2013〜2020年、那須烏山は2009〜2020年など）。</li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

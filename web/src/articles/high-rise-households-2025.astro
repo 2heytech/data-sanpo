@@ -1,0 +1,145 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleCompare from "../components/ArticleCompare.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import ArticleRanking from "../components/ArticleRanking.astro";
+import { about, check, compareRanking, man, nationalRaw, parts, ranking, raw, rows, value } from "../lib/articleData";
+import { loadAreas } from "../lib/data";
+import { formatNumber } from "../lib/format";
+
+const ID = "high_rise_household_share";
+const POP = "population_total";
+const P0 = "2020-10-01";
+const P = "2025-10-01";
+const CHUO_TOKYO = "muni-13102";
+const CHUO_OSAKA = "muni-27128";
+const NISHI_OSAKA = "muni-27106";
+const CHIYODA = "muni-13101";
+const NAKA_NAGOYA = "muni-23106";
+const NANIWA = "muni-27111";
+const YUZAWA = "muni-15461";
+const SHIMAMOTO = "muni-27301";
+const SUITA = "muni-27205";
+const OSAKA = "pref-27";
+const TOKYO = "pref-13";
+const FUKUOKA = "pref-40";
+const FUKUI = "pref-18";
+
+const pct = (x: number | null) => (x === null ? "—" : `${formatNumber(x, 1)}%`);
+const wards = new Set(loadAreas().municipalities.filter((m) => m.name.endsWith("区")).map((m) => m.id));
+
+// 書き出し: 1位は東京都中央区で7割。2・3位は大阪市中央区・西区。都道府県では大阪府が東京都を上回る
+const top = ranking(ID, P, "municipality", "high", 10);
+check(top.slice(0, 3).map((r) => r.entity_id).join() === [CHUO_TOKYO, CHUO_OSAKA, NISHI_OSAKA].join(), "1〜3位が東京都中央区・大阪市中央区・大阪市西区ではありません");
+check((raw(ID, P, CHUO_TOKYO) ?? 0) > 70 && (raw(ID, P, CHUO_TOKYO) ?? 100) < 71, "東京都中央区が70%台の前半ではありません");
+check(top[3]?.entity_id === CHIYODA && top[4]?.entity_id === NAKA_NAGOYA, "4・5位が千代田区・名古屋市中区ではありません");
+// 8位の浪速区は、民営の借家に住む世帯の割合が全国1位
+check(top[7]?.entity_id === NANIWA && top[7]?.rank === 8, "8位が浪速区ではありません");
+check(ranking("private_rented_share", P, "municipality", "high", 1)[0]?.entity_id === NANIWA, "民営の借家の割合の1位が浪速区ではありません");
+check(top.filter((r) => r.entity_id.startsWith("muni-271")).length === 5 && top.filter((r) => r.entity_id.startsWith("muni-131")).length === 4
+  && top.some((r) => r.entity_id === NAKA_NAGOYA), "上位10が大阪市の5区・東京都の4区・名古屋市中区ではありません");
+const prefTop = ranking(ID, P, "prefecture", "high", 3);
+check(prefTop.map((r) => r.entity_id).join() === [OSAKA, TOKYO, FUKUOKA].join(), "都道府県の1〜3位が大阪府・東京都・福岡県ではありません");
+check(ranking(ID, P, "prefecture", "low", 1)[0]?.entity_id === FUKUI, "最も低い都道府県が福井県ではありません");
+// 大阪市（31区）と東京都の23区を合わせた割合。大阪市の方が高い
+const sumOf = (prefix: string) => {
+  const list = rows(ID, P, "municipality").filter((r) => r.entity_id.startsWith(prefix));
+  const num = list.reduce((s, r) => s + (r.numerator ?? 0), 0);
+  const den = list.reduce((s, r) => s + (r.denominator ?? 0), 0);
+  return { n: list.length, rate: den > 0 ? (num / den) * 100 : null };
+};
+const osakaCity = sumOf("muni-271");
+const tokyo23 = sumOf("muni-131");
+check(osakaCity.n === 31 && tokyo23.n === 23 && (osakaCity.rate ?? 0) > (tokyo23.rate ?? 100), "大阪市31区の割合が東京23区より高い、ではありません");
+
+// 47都道府県すべてで上がった。全国も上がった
+const prefs25 = new Map(rows(ID, P, "prefecture").map((r) => [r.entity_id, r.value ?? 0]));
+const prefs20 = new Map(rows(ID, P0, "prefecture").map((r) => [r.entity_id, r.value ?? 0]));
+check(prefs25.size === 47 && [...prefs25].every(([id, x]) => x > (prefs20.get(id) ?? Infinity)), "47都道府県すべてで上がった、ではありません");
+check((nationalRaw(ID, P) ?? 0) > (nationalRaw(ID, P0) ?? 100), "全国の割合が上がっていません");
+// 上がり方の1〜3位は名古屋市中区・浪速区・湯沢町。湯沢町は859世帯から1,151世帯に
+const change = compareRanking({ id: ID, period: P0 }, { id: ID, period: P }, "municipality", "high", 3, [], { by: "difference" });
+check(change.map((r) => r.entity_id).join() === [NAKA_NAGOYA, NANIWA, YUZAWA].join(), "上がり方の1〜3位が名古屋市中区・浪速区・湯沢町ではありません");
+const yuzawa0 = parts(ID, P0, YUZAWA);
+const yuzawa = parts(ID, P, YUZAWA);
+check(yuzawa0.numerator === 859 && yuzawa.numerator === 1151, "湯沢町の11階建以上に住む世帯が859から1,151ではありません");
+
+// 区でない市町村: 1位湯沢町、2位島本町、3位吹田市（人口約39万）
+const notWard = ranking(ID, P, "municipality", "high", 5000).filter((r) => !wards.has(r.entity_id));
+check(notWard.slice(0, 3).map((r) => r.entity_id).join() === [YUZAWA, SHIMAMOTO, SUITA].join(), "区でない市町村の1〜3位が湯沢町・島本町・吹田市ではありません");
+const pop = new Map(rows(POP, P, "municipality").map((r) => [r.entity_id, r.value ?? 0]));
+check((pop.get(SUITA) ?? 0) > 385000 && (pop.get(SUITA) ?? 0) < 400000, "吹田市の人口が約39万ではありません");
+// 11階建以上の共同住宅に住む世帯のいない市区町村は約6割
+const all = rows(ID, P, "municipality").filter((r) => r.value !== null);
+const zero = all.filter((r) => r.value === 0).length;
+check(zero / all.length > 0.55 && zero / all.length < 0.62, "11階建以上に住む世帯のいない市区町村が約6割ではありません");
+---
+<Article slug="high-rise-households-2025">
+  <p>
+    11階建以上のマンションなどに住む世帯の割合が最も高い市区町村は、東京都の中央区で{value(ID, P, CHUO_TOKYO)}でした（2025年国勢調査）。
+    10世帯のうち7世帯が、11階建以上の建物に住んでいます。
+    2位は大阪市の中央区（{value(ID, P, CHUO_OSAKA)}）、3位は大阪市の西区（{value(ID, P, NISHI_OSAKA)}）で、都道府県では大阪府が東京都を上回って1位です。
+  </p>
+  <p>
+    この割合は、住宅に住む世帯のうち、11階建以上の共同住宅（マンション・アパートなど）に住む世帯が何%かを表したものです。
+    建物の階数で数えるので、低い階に住んでいても、建物が11階建以上なら入ります。
+  </p>
+  <ArticleRanking id={ID} period={P} n={10} expect={[CHUO_TOKYO, CHUO_OSAKA, NISHI_OSAKA, CHIYODA, NAKA_NAGOYA, NANIWA]} caption="11階建以上の共同住宅に住む世帯の割合が高い市区町村（2025年）" />
+
+  <h2>上位10は東京・大阪・名古屋の区</h2>
+  <p>
+    4位は東京都の千代田区（{value(ID, P, CHIYODA)}）、5位は名古屋市の中区（{value(ID, P, NAKA_NAGOYA)}）です。
+    上位10には大阪市の5区と東京都の4区、名古屋市の中区が入りました。
+    8位の大阪市浪速区（{value(ID, P, NANIWA)}）は、民営の借家に住む世帯の割合が全国で最も高い区でもあります。
+    <ArticleLink slug="owner-occupied-2025">持ち家の割合が最も低い浪速区</ArticleLink>
+  </p>
+
+  <h2>都道府県では大阪府が東京都を上回る</h2>
+  <p>
+    都道府県で比べると、1位は大阪府（{value(ID, P, OSAKA)}）で、2位の東京都（{value(ID, P, TOKYO)}）を上回ります。3位は福岡県（{value(ID, P, FUKUOKA)}）です。
+    大阪市の31区を合わせると{pct(osakaCity.rate)}で、東京都の23区を合わせた{pct(tokyo23.rate)}より高くなっています。
+    最も低いのは福井県の{value(ID, P, FUKUI)}でした。
+  </p>
+  <ArticleRanking id={ID} period={P} level="prefecture" n={10} expect={[OSAKA, TOKYO, FUKUOKA]} caption="11階建以上の共同住宅に住む世帯の割合が高い都道府県（2025年）" />
+
+  <h2>47都道府県すべてで上がった</h2>
+  <p>
+    2020年と比べると、47都道府県すべてで割合が上がり、全国では{pct(nationalRaw(ID, P0))}から{pct(nationalRaw(ID, P))}になりました。
+    最も大きく上がったのは名古屋市中区で、{value(ID, P0, NAKA_NAGOYA)}から{value(ID, P, NAKA_NAGOYA)}へ、5年で{formatNumber((raw(ID, P, NAKA_NAGOYA) ?? Number.NaN) - (raw(ID, P0, NAKA_NAGOYA) ?? Number.NaN), 1)}ポイント上がっています。
+    2位は大阪市浪速区、3位は新潟県の湯沢町です。
+  </p>
+  <ArticleCompare from={{ id: ID, period: P0, label: "2020年" }} to={{ id: ID, period: P, label: "2025年" }} level="municipality" as="points" order="high" n={10}
+    expect={[NAKA_NAGOYA, NANIWA, YUZAWA]} caption="11階建以上の共同住宅に住む世帯の割合が上がった市区町村（2020年→2025年）" />
+
+  <h2>区でないまちでは、湯沢町が1位</h2>
+  <p>
+    大都市の区を除くと、最も高いのは新潟県の湯沢町（{value(ID, P, YUZAWA)}）です。
+    人口{man(pop.get(YUZAWA) ?? null)}人の町で、11階建以上の共同住宅に住む世帯は、2020年の{man(yuzawa0.numerator)}世帯から{man(yuzawa.numerator)}世帯に増えました。
+    2位は大阪府の島本町（{value(ID, P, SHIMAMOTO)}）、3位は人口{about(pop.get(SUITA) ?? null)}人の大阪府吹田市（{value(ID, P, SUITA)}）です。
+  </p>
+
+  <h2>高い建物に住む世帯は、大阪と東京の中心に多い</h2>
+  <p>
+    11階建以上に住む世帯の割合が最も高いのは東京都中央区で、都道府県では大阪府が1位でした。
+    一方で、11階建以上の共同住宅に住む世帯のいない市区町村が、全体のおよそ6割（{formatNumber(zero, 0)}）あります。
+    地図では、全国の市区町村や町丁目ごとに、この割合を見られます。自分のまちも確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${CHUO_TOKYO}&l=municipality`}>11階建以上に住む世帯の割合を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>2020年と2025年の国勢調査の値です。分母は住宅に住む一般世帯のうち、間借りを除いた世帯（主世帯）です。</li>
+    <li>建物の階数で数えていて、住んでいる階ではありません。</li>
+    <li>2025年の市区町村の表は「11〜14階建」と「15階建以上」に分かれているので、2つを足しています。</li>
+    <li>
+      主世帯が50世帯未満の市区町村は値を出していません。
+      <ArticleLink slug="reading-public-data">公開データを読むときの注意</ArticleLink>
+    </li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

@@ -1,0 +1,140 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import ArticleRanking from "../components/ArticleRanking.astro";
+import { check, nationalRaw, rankNumber, ranking, rows, value } from "../lib/articleData";
+import { loadPlace } from "../lib/data";
+import { formatNumber } from "../lib/format";
+import type { FacilityFile, FacilityPoint } from "../lib/types";
+
+const ID = "roadside_stations";
+const AREA = "area";
+const P = "2026-09-04";
+const AP = "2026-10-01";
+const MINAMIBOSO = "muni-12234";
+const TAKAYAMA = "muni-21203";
+const GUJO = "muni-21219";
+const TANABE = "muni-30206";
+const HAGI = "muni-35204";
+const AMAKUSA = "muni-43215";
+const HOKKAIDO = "pref-01";
+const GIFU = "pref-21";
+const NAGANO = "pref-20";
+const TOKYO = "pref-13";
+const KANAGAWA = "pref-14";
+
+const points: FacilityPoint[] = (loadPlace("michi_no_eki") as FacilityFile | null)?.points ?? [];
+const count = (n: number | null) => (n === null ? "—" : `${formatNumber(n, 0)}か所`);
+const inCity = (id: string) => points.filter((p) => p.municipality_id === id || p.municipality_ids?.includes(id));
+const names = (id: string) => new Set(inCity(id).map((p) => p.name));
+const firstRound = points.filter((p) => p.round === 1);
+const year = (p: FacilityPoint) => Number(p.registered?.slice(0, 4) ?? Number.NaN);
+const nineties = points.filter((p) => year(p) >= 1990 && year(p) < 2000);
+const since2020 = points.filter((p) => year(p) >= 2020);
+const lastRound = Math.max(...points.map((p) => p.round ?? 0));
+const latest = points.filter((p) => p.round === lastRound);
+
+// 書き出し: 南房総市・高山市・郡上市が8か所で並んで1位。全国1,234か所、道の駅のある市区町村は853
+const top = ranking(ID, P, "municipality", "high", 13);
+const munis = rows(ID, P, "municipality");
+const withStation = munis.filter((r) => (r.value ?? 0) >= 1).length;
+const none = munis.filter((r) => r.value === 0).length;
+check(top.slice(0, 3).every((r) => r.value === 8 && r.rank === 1) && top[3]?.value === 7, "8か所で1位の市が3つではありません");
+check([MINAMIBOSO, TAKAYAMA, GUJO].every((id) => top.slice(0, 3).some((r) => r.entity_id === id)), "1位が南房総市・高山市・郡上市ではありません");
+check(top.slice(3, 5).map((r) => r.entity_id).sort().join() === [TANABE, HAGI].sort().join(), "7か所で4位が田辺市・萩市ではありません");
+check(nationalRaw(ID, P) === 1234 && points.length === 1234, "道の駅が全国で1,234か所ではありません");
+check(withStation === 853 && none === 1043, "道の駅のある市区町村が853、ない市区町村が1,043ではありません");
+
+// 3市の駅の名前
+const NAMES: [string, string[]][] = [
+  [MINAMIBOSO, ["とみうら", "ローズマリー公園", "白浜野島崎", "ちくら・潮風王国"]],
+  [TAKAYAMA, ["パスカル清見", "奥飛騨温泉郷上宝", "桜の郷\u3000荘川", "モンデウス飛騨位山"]],
+  [GUJO, ["美並", "明宝", "古今伝授の里やまと", "白山文化の里長滝"]],
+];
+check(NAMES.every(([id, list]) => list.every((n) => names(id).has(n))), "3市の道の駅の名前が一覧と合いません");
+// 面積: 高山市は1位、郡上市は25位、南房総市は538位
+check(rankNumber(AREA, AP, TAKAYAMA) === 1 && rankNumber(AREA, AP, GUJO) === 25 && rankNumber(AREA, AP, MINAMIBOSO) === 538,
+  "面積の順位が高山市1位・郡上市25位・南房総市538位ではありません");
+
+// 都道府県: 北海道128、岐阜県55、長野県54。東京都は1か所（八王子滝山）、神奈川県6
+const prefTop = ranking(ID, P, "prefecture", "high", 3);
+check(prefTop.map((r) => r.entity_id).join() === [HOKKAIDO, GIFU, NAGANO].join(), "都道府県の1〜3位が北海道・岐阜県・長野県ではありません");
+check(prefTop[0]?.value === 128 && (prefTop[0]?.value ?? 0) > 2 * (prefTop[1]?.value ?? Infinity), "北海道が128か所で、岐阜県の2倍を超える、ではありません");
+const tokyo = points.filter((p) => p.municipality_id?.startsWith("muni-13"));
+check(tokyo.length === 1 && tokyo[0]?.name === "八王子滝山" && tokyo[0]?.registered === "2005年8月", "東京都の道の駅が八王子滝山（2005年8月登録）の1か所だけではありません");
+check(ranking(ID, P, "prefecture", "low", 2).map((r) => r.entity_id).join() === [TOKYO, KANAGAWA].join(), "道の駅の少ない都道府県が東京都・神奈川県の順ではありません");
+
+// 登録: 第1回は1993年4月で、今の一覧に100駅。3市にも第1回の駅がある。1990年代の登録が546、2020年以降は79
+check(firstRound.length === 100 && firstRound.every((p) => p.registered === "1993年4月"), "第1回（1993年4月）の登録が100駅ではありません");
+check(Math.min(...points.map(year)) === 1993, "いちばん古い登録が1993年ではありません");
+const first = (id: string) => firstRound.filter((p) => inCity(id).includes(p)).map((p) => p.name).sort().join();
+check(first(MINAMIBOSO) === "とみうら" && first(TAKAYAMA) === "パスカル清見" && first(GUJO) === ["明宝", "美並"].sort().join(),
+  "3市の第1回の駅が、とみうら・パスカル清見・美並と明宝ではありません");
+check(nineties.length === 546 && since2020.length === 79 && nineties.length / points.length > 0.4, "1990年代の登録が546（4割超）、2020年以降が79ではありません");
+// いちばん新しい登録（第65回、2026年8月）は3駅で、天草市の駅が入る
+check(lastRound === 65 && latest.length === 3 && latest.every((p) => p.registered === "2026年8月") && latest.some((p) => p.municipality_id === AMAKUSA),
+  "いちばん新しい登録が第65回（2026年8月）の3駅で、天草市を含む、ではありません");
+check(top.some((r) => r.entity_id === AMAKUSA && r.value === 6), "天草市が6か所で表に入っていません");
+---
+<Article slug="michi-no-eki">
+  <p>
+    道の駅が最も多い市区町村は、千葉県の南房総市、岐阜県の高山市と郡上市で、それぞれ{value(ID, P, MINAMIBOSO)}です（2026年9月4日現在）。
+    全国の道の駅は{count(nationalRaw(ID, P))}。道の駅のある市区町村は{formatNumber(withStation, 0)}で、ない市区町村（{formatNumber(none, 0)}）の方が多くなっています。
+  </p>
+  <p>
+    道の駅は、休憩所・情報コーナー・地域の店などをそなえた道路沿いの施設で、国土交通省に登録されたものです。
+  </p>
+  <ArticleRanking id={ID} period={P} n={13} expect={[MINAMIBOSO, TAKAYAMA, GUJO, TANABE, HAGI, AMAKUSA]} caption="道の駅が多い市区町村（2026年9月4日現在）" />
+
+  <h2>8か所の3市</h2>
+  <p>
+    南房総市には「とみうら」「ローズマリー公園」「白浜野島崎」「ちくら・潮風王国」など、高山市には「パスカル清見」「奥飛騨温泉郷上宝」「桜の郷 荘川」など、
+    郡上市には「美並」「明宝」「古今伝授の里やまと」などの道の駅があります。
+    4位は和歌山県の田辺市と山口県の萩市で、{value(ID, P, TANABE)}ずつです。
+  </p>
+  <p>
+    高山市は全国で最も面積の広い市町村で、郡上市も{formatNumber(rankNumber(AREA, AP, GUJO) ?? Number.NaN, 0)}位の広さです。
+    一方、南房総市の面積は全国{formatNumber(rankNumber(AREA, AP, MINAMIBOSO) ?? Number.NaN, 0)}位で、広さのわりに道の駅が多いまちといえます。
+    <ArticleLink slug="area-largest-smallest">日本一広い高山市</ArticleLink>
+  </p>
+
+  <h2>都道府県では北海道が128か所</h2>
+  <p>
+    都道府県で比べると、北海道が{value(ID, P, HOKKAIDO)}で、2位の岐阜県（{value(ID, P, GIFU)}）の2倍以上です。3位は長野県（{value(ID, P, NAGANO)}）でした。
+    最も少ないのは東京都の1か所（八王子市の「八王子滝山」、2005年8月登録）で、その次は神奈川県の{value(ID, P, KANAGAWA)}です。
+  </p>
+  <ArticleRanking id={ID} period={P} level="prefecture" n={10} expect={[HOKKAIDO, GIFU, NAGANO]} caption="道の駅が多い都道府県（2026年9月4日現在）" />
+
+  <h2>最初の登録は1993年4月</h2>
+  <p>
+    いまの一覧に載っている道の駅のうち、第1回の登録（1993年4月）の駅は{formatNumber(firstRound.length, 0)}か所あります。
+    南房総市の「とみうら」、高山市の「パスカル清見」、郡上市の「美並」と「明宝」も、第1回に登録された駅です。
+  </p>
+  <p>
+    登録が多かったのは1990年代で、1993〜1999年に登録された駅が{formatNumber(nineties.length, 0)}か所と、いまの駅の4割を超えます。
+    2020年以降の登録は{formatNumber(since2020.length, 0)}か所です。
+    いちばん新しい第{formatNumber(lastRound, 0)}回（2026年8月）では3か所が登録され、そのうちの1つで熊本県の天草市は{value(ID, P, AMAKUSA)}になりました。
+  </p>
+
+  <h2>8か所の3市と、128か所の北海道</h2>
+  <p>
+    道の駅が最も多いのは、南房総市・高山市・郡上市の8か所でした。
+    都道府県では北海道が飛び抜けて多く、道の駅のない市区町村も半分を超えます。
+    地図では、全国の道の駅の場所と、市区町村ごとの数を見られます。年末年始のドライブの前に、通る道の近くの駅を探してみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${TAKAYAMA}&l=municipality`}>道の駅の数を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>国土交通省の道の駅の一覧（2026年9月4日更新）の駅を数えています。登録されたばかりで、まだ開業していない駅も含みます。</li>
+    <li>登録の年月と回は、いまの一覧に載っている駅のものです。いまの一覧にない駅は数えていません。</li>
+    <li>2つの市にまたがる道の駅（宇津ノ谷峠）は、両方の市で1つずつ数えています（都道府県と全国の数では1つ）。</li>
+    <li>道の駅のない市区町村は0か所です（値がないのではありません）。</li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

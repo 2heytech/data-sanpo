@@ -1,0 +1,155 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleCompare from "../components/ArticleCompare.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import ArticleRanking from "../components/ArticleRanking.astro";
+import { about, check, compareRanking, man, nationalRaw, parts, ranking, raw, rows } from "../lib/articleData";
+import { formatNumber } from "../lib/format";
+
+const ID = "child_woman_ratio";
+const POP = "population_total";
+const P15 = "2015-10-01";
+const P0 = "2020-10-01";
+const P = "2025-10-01";
+const KITADAITO = "muni-47358";
+const AMAGI = "muni-46531";
+const IHEYA = "muni-47359";
+const NISHIMERA = "muni-45403";
+const TOKUNOSHIMA = "muni-46530";
+const NAMPORO = "muni-01423";
+const URUMA = "muni-47213";
+const INZAI = "muni-12231";
+const AKASHI = "muni-28203";
+const OKINAWA = "pref-47";
+const MIYAZAKI = "pref-45";
+const TOKYO = "pref-13";
+// 奄美群島の12市町村（奄美市・大島郡）
+const AMAMI = ["muni-46222", "muni-46523", "muni-46524", "muni-46525", "muni-46527", "muni-46529", "muni-46530", "muni-46531",
+  "muni-46532", "muni-46533", "muni-46534", "muni-46535"];
+
+const v = (period: string, id: string) => raw(ID, period, id);
+const k = (period: string, id: string) => {
+  const x = v(period, id);
+  return x === null ? "—" : `${formatNumber(x, 1)}人`;
+};
+const nat = (period: string) => {
+  const x = nationalRaw(ID, period);
+  return x === null ? "—" : `${formatNumber(x, 1)}人`;
+};
+
+// 書き出し: 1位は北大東村。上位10のうち9は沖縄県と奄美群島の町村で、残る1つは西米良村
+const top = ranking(ID, P, "municipality", "high", 10);
+const islands = top.filter((r) => r.entity_id.startsWith("muni-47") || AMAMI.includes(r.entity_id));
+check(top[0]?.entity_id === KITADAITO, "子ども女性比の1位が北大東村ではありません");
+check(islands.length === 9 && top.some((r) => r.entity_id === NISHIMERA), "上位10のうち9が沖縄県と奄美群島、残りが西米良村、ではありません");
+check(top.filter((r) => r.entity_id.startsWith("muni-47")).length === 6, "上位10のうち沖縄県が6ではありません");
+// 全国は2020年より下がり、47都道府県すべてで下がった
+const prefs25 = new Map(rows(ID, P, "prefecture").map((r) => [r.entity_id, r.value ?? 0]));
+const prefs20 = new Map(rows(ID, P0, "prefecture").map((r) => [r.entity_id, r.value ?? 0]));
+check(prefs25.size === 47 && [...prefs25].every(([id, x]) => x < (prefs20.get(id) ?? 0)), "47都道府県すべてで2020年より下がった、ではありません");
+check((nationalRaw(ID, P) ?? 0) < (nationalRaw(ID, P0) ?? 0), "全国の子ども女性比が2020年より下がっていません");
+
+// 北大東村: 15〜49歳の女性68人・0〜4歳25人。2015年・2020年も1位
+const kita = parts(ID, P, KITADAITO);
+check(kita.numerator === 25 && kita.denominator === 68, "北大東村の0〜4歳が25人、15〜49歳の女性が68人ではありません");
+check([P15, P0].every((p) => ranking(ID, p, "municipality", "high", 1)[0]?.entity_id === KITADAITO), "北大東村が2015年・2020年も1位ではありません");
+// 2位は天城町、3位は伊平屋村。徳之島町も上位10に入る
+check(top[1]?.entity_id === AMAGI && top[2]?.entity_id === IHEYA && top.some((r) => r.entity_id === TOKUNOSHIMA), "2位天城町・3位伊平屋村・上位10に徳之島町、ではありません");
+
+// 都道府県: 1位沖縄県、2位宮崎県。最も低いのは東京都
+const prefTop = ranking(ID, P, "prefecture", "high", 2);
+const prefLow = ranking(ID, P, "prefecture", "low", 1);
+check(prefTop.map((r) => r.entity_id).join() === [OKINAWA, MIYAZAKI].join() && prefLow[0]?.entity_id === TOKYO, "都道府県の1・2位が沖縄県・宮崎県、最下位が東京都ではありません");
+
+// 人口10万人以上: うるま市・印西市・明石市の順。明石市は人口30万人を超える
+const pop = new Map(rows(POP, P, "municipality").map((r) => [r.entity_id, r.value ?? 0]));
+const big = ranking(ID, P, "municipality", "high", 5000).filter((r) => (pop.get(r.entity_id) ?? 0) >= 100000);
+check(big.slice(0, 3).map((r) => r.entity_id).join() === [URUMA, INZAI, AKASHI].join(), "人口10万人以上の1〜3位がうるま市・印西市・明石市ではありません");
+check((pop.get(AKASHI) ?? 0) > 300000, "明石市の人口が30万人を超えていません");
+
+// 2020年より上がった市区町村は150。最も上がったのは南幌町で、0〜4歳の子どもが193人から336人に
+const change = compareRanking({ id: ID, period: P0 }, { id: ID, period: P }, "municipality", "high", 5000, [], { by: "difference" });
+const up = change.filter((r) => r.difference > 0);
+check(up.length === 150 && up.length / change.length < 0.1, "2020年より上がった市区町村が150（1割未満）ではありません");
+check(change[0]?.entity_id === NAMPORO, "上がり方の1位が南幌町ではありません");
+const namporo0 = parts(ID, P0, NAMPORO);
+const namporo = parts(ID, P, NAMPORO);
+check(namporo0.numerator === 193 && namporo.numerator === 336 && (namporo.denominator ?? 0) > (namporo0.denominator ?? Infinity),
+  "南幌町の0〜4歳が193人から336人に増え、15〜49歳の女性も増えた、ではありません");
+---
+<Article slug="child-woman-ratio-2025">
+  <p>
+    15〜49歳の女性100人あたりの0〜4歳の子どもの数（子ども女性比）が最も多いのは、沖縄県の北大東村で{k(P, KITADAITO)}でした（2025年国勢調査）。
+    上位10のうち9は、沖縄県と鹿児島県の奄美群島の町村です。
+    全国では{nat(P)}で、2020年の{nat(P0)}から下がり、47都道府県すべてで下がりました。
+  </p>
+  <p>
+    子ども女性比は、ある時点に住んでいる小さな子どもの数を、子どもを産む年代の女性の数で割ったものです。
+    生まれた子どもの数から計算する出生率とは違い、子育て世帯の引っ越しの影響も受けますが、国勢調査だけで市区町村ごとに計算できます。
+  </p>
+  <ArticleRanking id={ID} period={P} n={10} expect={[KITADAITO, AMAGI, IHEYA, NISHIMERA, TOKUNOSHIMA]} caption="子ども女性比が高い市区町村（2025年）" />
+
+  <h2>1位の北大東村は、3回続けて1位</h2>
+  <p>
+    北大東村は、沖縄本島の東の海に浮かぶ大東諸島の村です。
+    15〜49歳の女性{man(kita.denominator)}人に対して、0〜4歳の子どもが{man(kita.numerator)}人います。
+    2015年（{k(P15, KITADAITO)}）・2020年（{k(P0, KITADAITO)}）の国勢調査でも1位でした。
+  </p>
+
+  <h2>沖縄県と奄美群島の島々が上位に</h2>
+  <p>
+    2位は鹿児島県の天城町（{k(P, AMAGI)}）、3位は沖縄県の伊平屋村（{k(P, IHEYA)}）です。
+    上位10には沖縄県の町村が6つ、天城町・大和村・徳之島町と奄美群島の町村が3つ入りました。
+    残る1つは、宮崎県の山あいにある西米良村（{k(P, NISHIMERA)}）です。
+    <ArticleLink slug="total-fertility-rate">出生率が全国で最も高い徳之島町</ArticleLink>
+  </p>
+
+  <h2>都道府県では沖縄県と宮崎県</h2>
+  <p>
+    都道府県で比べると、1位は沖縄県（{k(P, OKINAWA)}）、2位は宮崎県（{k(P, MIYAZAKI)}）です。
+    最も低いのは東京都の{k(P, TOKYO)}でした。
+  </p>
+  <ArticleRanking id={ID} period={P} level="prefecture" n={10} expect={[OKINAWA, MIYAZAKI]} caption="子ども女性比が高い都道府県（2025年）" />
+
+  <h2>人口10万人以上ではうるま市</h2>
+  <p>
+    人口10万人を超える市区町村で最も高いのは、沖縄県のうるま市（{k(P, URUMA)}）です。
+    2位は千葉県の印西市（{k(P, INZAI)}）、3位は兵庫県の明石市（{k(P, AKASHI)}）で、人口{about(pop.get(AKASHI) ?? null)}人の明石市も上位に入りました。
+  </p>
+
+  <h2>2020年より上がったまちは{formatNumber(up.length, 0)}</h2>
+  <p>
+    2020年と2025年の両方に値のある{formatNumber(change.length, 0)}市区町村のうち、子ども女性比が上がったのは{formatNumber(up.length, 0)}でした。
+    最も大きく上がったのは北海道の南幌町で、{k(P0, NAMPORO)}から{k(P, NAMPORO)}になりました。
+    0〜4歳の子どもが{man(namporo0.numerator)}人から{man(namporo.numerator)}人に増え、15〜49歳の女性も{man(namporo0.denominator)}人から{man(namporo.denominator)}人に増えています。
+    子どもと親の世代が一緒に増えたことが分かります。
+  </p>
+  <ArticleCompare from={{ id: ID, period: P0, label: "2020年" }} to={{ id: ID, period: P, label: "2025年" }} level="municipality" as="points" order="high" n={10}
+    expect={[NAMPORO]} caption="子ども女性比が上がった市区町村（2020年→2025年）" />
+
+  <h2>小さな子どもは、南の島々に多い</h2>
+  <p>
+    0〜4歳の子どもが多いのは、北大東村をはじめとする沖縄県と奄美群島の島々でした。
+    全国では2020年より下がり、上がった市区町村は1割に満たない{formatNumber(up.length, 0)}です。
+    地図では、全国の市区町村の子ども女性比と、2015年・2020年の値も見られます。自分のまちも確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${KITADAITO}&l=municipality`}>子ども女性比を地図で見る</a>
+    <a class="button secondary" href={`/map/?i=total_fertility_rate&p=2018-01-01&a=${TOKUNOSHIMA}&l=municipality`}>出生率を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>2015・2020・2025年の国勢調査の値です。年齢が分からない人の年齢を補った、総務省統計局の「不詳補完値」で計算しています。</li>
+    <li>子ども女性比は出生率ではありません。その時点に住んでいる0〜4歳の子どもの数から計算するので、子育て世帯の転入・転出でも変わります。</li>
+    <li>15〜49歳の女性が50人未満の市区町村は値を出していません。</li>
+    <li>
+      人口の少ない町村では、数人の違いで値が大きく変わります。
+      <ArticleLink slug="reading-public-data">公開データを読むときの注意</ArticleLink>
+    </li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

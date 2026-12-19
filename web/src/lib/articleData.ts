@@ -406,15 +406,34 @@ export interface WeatherRankRow {
   value: number;
 }
 
+/** 観測所の月ごとの平年値（month は 1〜12。値のない月は null。0 にしない） */
+export function weatherMonthValue(s: WeatherStation | null, element: string, month: number): number | null {
+  const v = s?.monthly[element]?.[month - 1];
+  return v === undefined ? null : v;
+}
+
+export interface WeatherRankOptions {
+  /** 1〜12 を渡すと、年の値でなくその月の平年値で並べる（#273） */
+  month?: number;
+  /** "low" で値の小さい順（既定は大きい順） */
+  order?: "high" | "low";
+}
+
 /**
  * 天気の指標の値の大きい順（同じ値は同じ順位）。値のない観測所は除く（0 にしない）。
+ * opts.month で月の値、opts.order で小さい順にもできる。
  * expect に挙げた観測所が上から n 件に入っていなければ、実データでは止める（ranking と同じ）
  */
-export function weatherRanking(element: string, n: number, expect: (WeatherStation | null)[] = []): WeatherRankRow[] {
+export function weatherRanking(element: string, n: number, expect: (WeatherStation | null)[] = [], opts: WeatherRankOptions = {}): WeatherRankRow[] {
+  const { month, order = "high" } = opts;
+  const sign = order === "low" ? -1 : 1;
   const stations = weatherFile()?.stations ?? [];
-  const list = stations.flatMap((s) => (s.values[element] === undefined ? [] : [{ station: s, value: s.values[element] }]))
-    .sort((a, b) => b.value - a.value || a.station.id.localeCompare(b.station.id));
-  if (list.length === 0) fail(`天気の指標 ${element} の値がありません`);
+  const pick = (s: WeatherStation): number | null => (month ? weatherMonthValue(s, element, month) : weatherValue(s, element));
+  const list = stations.flatMap((s) => {
+    const v = pick(s);
+    return v === null ? [] : [{ station: s, value: v }];
+  }).sort((a, b) => sign * (b.value - a.value) || a.station.id.localeCompare(b.station.id));
+  if (list.length === 0) fail(`天気の指標 ${element}${month ? `（${month}月）` : ""} の値がありません`);
   let rank = 0;
   const rows = list.map((r, i) => {
     if (i === 0 || r.value !== list[i - 1].value) rank = i + 1;
@@ -422,7 +441,7 @@ export function weatherRanking(element: string, n: number, expect: (WeatherStati
   });
   const top = rows.slice(0, n);
   const missing = expect.filter((e) => !e || !top.some((r) => r.station.id === e.id));
-  if (missing.length) fail(`天気の指標 ${element} の上位${n}に ${missing.map((e) => e?.name ?? "?").join("・")} が入っていません`);
+  if (missing.length) fail(`天気の指標 ${element}${month ? `（${month}月）` : ""} の${order === "low" ? "下位" : "上位"}${n}に ${missing.map((e) => e?.name ?? "?").join("・")} が入っていません`);
   return top;
 }
 
