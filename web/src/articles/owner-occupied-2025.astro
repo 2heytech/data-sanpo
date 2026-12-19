@@ -1,0 +1,136 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import ArticleRanking from "../components/ArticleRanking.astro";
+import { check, man, nationalRaw, parts, ranking, raw, rows, value } from "../lib/articleData";
+import { formatNumber } from "../lib/format";
+
+const ID = "owner_occupied_share";
+const RENT = "private_rented_share";
+const DAYNIGHT = "daytime_night_ratio";
+const POP = "population_total";
+const P0 = "2020-10-01";
+const P = "2025-10-01";
+const TOYONO = "muni-27321";
+const MINAMIYAMASHIRO = "muni-26367";
+const CHIHAYAAKASAKA = "muni-27383";
+const INAGAWA = "muni-28301";
+const NANIWA = "muni-27111";
+const HAKATA = "muni-40132";
+const NISHINARI = "muni-27122";
+const INZAI = "muni-12231";
+const AKITA = "pref-05";
+const TOYAMA = "pref-16";
+const TOKYO = "pref-13";
+const OKINAWA = "pref-47";
+
+const pct = (x: number | null) => (x === null ? "—" : `${formatNumber(x, 1)}%`);
+
+// 書き出し: 1位は豊能町、最下位は浪速区で、どちらも大阪府
+const top = ranking(ID, P, "municipality", "high", 10);
+const low = ranking(ID, P, "municipality", "low", 1);
+check(top[0]?.entity_id === TOYONO && low[0]?.entity_id === NANIWA, "持ち家の割合の1位が豊能町、最下位が浪速区ではありません");
+check((raw(ID, P, TOYONO) ?? 0) > 97 && (raw(ID, P, NANIWA) ?? 100) < 12, "豊能町が97%超、浪速区が12%未満ではありません");
+// 2・3位は南山城村・千早赤阪村。8位は猪名川町
+check(top[1]?.entity_id === MINAMIYAMASHIRO && top[2]?.entity_id === CHIHAYAAKASAKA, "2・3位が南山城村・千早赤阪村ではありません");
+check(top[7]?.entity_id === INAGAWA && top[7]?.rank === 8, "8位が猪名川町ではありません");
+// 豊能町と猪名川町は、昼間の人口が夜の人口の8割に満たない（2020年の昼夜間人口比率）
+check((raw(DAYNIGHT, P0, TOYONO) ?? 100) < 75 && (raw(DAYNIGHT, P0, INAGAWA) ?? 100) < 80, "豊能町が75%未満、猪名川町が80%未満の昼夜間人口比率ではありません");
+const toyono = parts(ID, P, TOYONO);
+
+// 浪速区: 民営の借家の割合が全国1位で、約8割
+const rentTop = ranking(RENT, P, "municipality", "high", 3);
+check(rentTop[0]?.entity_id === NANIWA && rentTop[1]?.entity_id === HAKATA && rentTop[2]?.entity_id === NISHINARI, "民営の借家の割合の1〜3位が浪速区・博多区・西成区ではありません");
+const naniwaRent = parts(RENT, P, NANIWA);
+const naniwaOwn = parts(ID, P, NANIWA);
+check((raw(RENT, P, NANIWA) ?? 0) > 75 && (raw(RENT, P, NANIWA) ?? 0) < 80, "浪速区の民営の借家の割合が75%超80%未満ではありません");
+
+// 都道府県: 持ち家は秋田県・富山県が上位、東京都が最下位で沖縄県がその次。民営の借家は沖縄県が東京都を上回って1位
+const prefTop = ranking(ID, P, "prefecture", "high", 2);
+const prefLow = ranking(ID, P, "prefecture", "low", 2);
+check(prefTop.map((r) => r.entity_id).join() === [AKITA, TOYAMA].join(), "持ち家の割合の都道府県の1・2位が秋田県・富山県ではありません");
+check(prefLow.map((r) => r.entity_id).join() === [TOKYO, OKINAWA].join(), "持ち家の割合の都道府県の最下位が東京都、その次が沖縄県ではありません");
+check(ranking(RENT, P, "prefecture", "high", 2).map((r) => r.entity_id).join() === [OKINAWA, TOKYO].join(), "民営の借家の割合の都道府県の1・2位が沖縄県・東京都ではありません");
+
+// 人口10万人以上の1位は印西市
+const pop = new Map(rows(POP, P, "municipality").map((r) => [r.entity_id, r.value ?? 0]));
+const big = ranking(ID, P, "municipality", "high", 5000).filter((r) => (pop.get(r.entity_id) ?? 0) >= 100000);
+check(big[0]?.entity_id === INZAI, "人口10万人以上で持ち家の割合の1位が印西市ではありません");
+
+// 全国: 持ち家は2020年より下がり、民営の借家は上がった。持ち家の割合が上がった都道府県は10
+const prefs25 = new Map(rows(ID, P, "prefecture").map((r) => [r.entity_id, r.value ?? 0]));
+const prefs20 = new Map(rows(ID, P0, "prefecture").map((r) => [r.entity_id, r.value ?? 0]));
+const prefUp = [...prefs25].filter(([id, x]) => x > (prefs20.get(id) ?? Infinity));
+check(prefUp.length === 10, "持ち家の割合が2020年より上がった都道府県が10ではありません");
+check((nationalRaw(ID, P) ?? 100) < (nationalRaw(ID, P0) ?? 0) && (nationalRaw(RENT, P) ?? 0) > (nationalRaw(RENT, P0) ?? 100),
+  "全国で持ち家の割合が下がり、民営の借家の割合が上がった、ではありません");
+---
+<Article slug="owner-occupied-2025">
+  <p>
+    持ち家に住む世帯の割合が最も高い市区町村は、大阪府の豊能町で{value(ID, P, TOYONO)}でした（2025年国勢調査）。
+    最も低いのは大阪市の浪速区で{value(ID, P, NANIWA)}です。1位と最下位が、どちらも大阪府のまちでした。
+    全国では{pct(nationalRaw(ID, P))}で、2020年の{pct(nationalRaw(ID, P0))}から少し下がりました。
+  </p>
+  <p>
+    持ち家の割合は、住宅に住む世帯のうち、自分の家（一戸建て・分譲マンションなど）に住む世帯が何%かを表したものです。
+    残りの世帯の多くは、賃貸のアパート・マンションなどの借家に住んでいます。
+  </p>
+  <ArticleRanking id={ID} period={P} n={10} expect={[TOYONO, MINAMIYAMASHIRO, CHIHAYAAKASAKA, INAGAWA]} caption="持ち家に住む世帯の割合が高い市区町村（2025年）" />
+
+  <h2>1位の豊能町は、昼間に町の外へ出る人が多いまち</h2>
+  <p>
+    豊能町では、住宅に住む{man(toyono.denominator)}世帯のうち{man(toyono.numerator)}世帯が持ち家に住んでいます。
+    2位は京都府の南山城村、3位は大阪府の千早赤阪村で、上位10には村や町が並びます。
+  </p>
+  <p>
+    豊能町は、昼間の人口が夜の人口の{value(DAYNIGHT, P0, TOYONO)}（2020年の昼夜間人口比率）で、仕事や学校で町の外へ出かける人の多いまちです。
+    8位の兵庫県猪名川町も{value(DAYNIGHT, P0, INAGAWA)}で、同じように町の外へ通う人の多いまちです。
+    <ArticleLink slug="daytime-population">昼間の人口が夜より少ないまち</ArticleLink>
+  </p>
+
+  <h2>最下位の浪速区は、8割が民営の借家</h2>
+  <p>
+    浪速区では、住宅に住む{man(naniwaOwn.denominator)}世帯のうち、持ち家は{man(naniwaOwn.numerator)}世帯です。
+    賃貸アパート・マンションなどの民営の借家に住む世帯は{man(naniwaRent.numerator)}世帯で、割合は{value(RENT, P, NANIWA)}と全国で最も高くなっています。
+    民営の借家の割合の2位は福岡市博多区（{value(RENT, P, HAKATA)}）、3位は大阪市西成区（{value(RENT, P, NISHINARI)}）で、大きな都市の区が並びます。
+  </p>
+  <ArticleRanking id={RENT} period={P} n={10} expect={[NANIWA, HAKATA, NISHINARI]} caption="民営の借家に住む世帯の割合が高い市区町村（2025年）" />
+
+  <h2>都道府県では秋田県が1位、東京都が最下位</h2>
+  <p>
+    都道府県で比べると、持ち家の割合が最も高いのは秋田県（{value(ID, P, AKITA)}）、2位は富山県（{value(ID, P, TOYAMA)}）です。
+    最も低いのは東京都（{value(ID, P, TOKYO)}）で、その次が沖縄県（{value(ID, P, OKINAWA)}）でした。
+    民営の借家の割合では、沖縄県（{value(RENT, P, OKINAWA)}）が東京都（{value(RENT, P, TOKYO)}）を上回り、1位です。
+  </p>
+  <p>
+    人口10万人を超える市区町村では、千葉県の印西市（{value(ID, P, INZAI)}）が最も高くなっています。
+  </p>
+
+  <h2>持ち家は少しずつ減り、借家が増えた</h2>
+  <p>
+    持ち家の割合が最も高い豊能町と、最も低い浪速区は、同じ大阪府の中にありました。
+    全国では、持ち家の割合が{pct(nationalRaw(ID, P0))}から{pct(nationalRaw(ID, P))}へ下がり、民営の借家の割合は{pct(nationalRaw(RENT, P0))}から{pct(nationalRaw(RENT, P))}へ上がっています。
+    2020年より持ち家の割合が上がった都道府県は、{formatNumber(prefUp.length, 0)}でした。
+    地図では、全国の市区町村や町丁目ごとに、持ち家と借家の割合を見られます。自分のまちも確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${TOYONO}&l=municipality`}>持ち家の割合を地図で見る</a>
+    <a class="button secondary" href={`/map/?i=${RENT}&p=${P}&a=${NANIWA}&l=municipality`}>民営の借家の割合を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>2020年と2025年の国勢調査の値です。分母は住宅に住む一般世帯で、寮・寄宿舎などに住む世帯は含みません。</li>
+    <li>持ち家には分譲マンションも含みます。建物の種類ではなく、住んでいる住宅を世帯が持っているかどうかで分けています。</li>
+    <li>民営の借家には、公営住宅・UR・公社の借家と、社宅・公務員住宅は入りません。このため、持ち家と民営の借家の割合を足しても100%になりません。</li>
+    <li>昼夜間人口比率は、このサイトにある最新の2020年の国勢調査の値です。</li>
+    <li>
+      住宅に住む世帯が50世帯未満の市区町村は値を出していません。
+      <ArticleLink slug="reading-public-data">公開データを読むときの注意</ArticleLink>
+    </li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

@@ -1,0 +1,124 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleRanking from "../components/ArticleRanking.astro";
+import { check, nationalRaw, ranking, raw, rows, value } from "../lib/articleData";
+import { formatNumber } from "../lib/format";
+
+const ID = "recycling_rate";
+const WASTE = "waste_per_person_day";
+const POP = "population_total";
+const P = "2024-04-01";
+const PP = "2025-10-01";
+const HIDAKA = "muni-11242";
+const NAKATOSA = "muni-39401";
+const MINE = "muni-35213";
+const TAGA = "muni-25443";
+const MIYAWAKA = "muni-40226";
+const KOTAKE = "muni-40401";
+const KURATE = "muni-40402";
+const KAMAKURA = "muni-14204";
+const OKAYAMA = "pref-33";
+const TOTTORI = "pref-31";
+const TOKYO = "pref-13";
+const WAKAYAMA = "pref-30";
+const KYOTO = "pref-26";
+const SHIGA = "pref-25";
+const KANAGAWA = "pref-14";
+
+const pct = (x: number | null) => (x === null ? "—" : `${formatNumber(x, 1)}%`);
+const g = (x: number | null) => (x === null ? "—" : `${formatNumber(x, 0)}g`);
+
+// 書き出し: 1位は日高市。90%以上は8市町村。全国は2割に満たない
+const top = ranking(ID, P, "municipality", "high", 10);
+const all = rows(ID, P, "municipality").filter((r) => r.value !== null);
+const over90 = all.filter((r) => (r.value as number) >= 90).length;
+check(top[0]?.entity_id === HIDAKA && (raw(ID, P, HIDAKA) ?? 0) > 99, "リサイクル率の1位が日高市（99%超）ではありません");
+check(over90 === 8, "リサイクル率90%以上の市町村が8ではありません");
+check((nationalRaw(ID, P) ?? 100) < 20, "全国のリサイクル率が20%未満ではありません");
+// 2位は中土佐町、3位は美祢市。4位は多賀町、5〜7位は宮若市・小竹町・鞍手町で、3市町とも94%台
+check(top[1]?.entity_id === NAKATOSA && top[2]?.entity_id === MINE && top[3]?.entity_id === TAGA, "2〜4位が中土佐町・美祢市・多賀町ではありません");
+const fukuoka = [MIYAWAKA, KOTAKE, KURATE];
+check(top.slice(4, 7).map((r) => r.entity_id).sort().join() === [...fukuoka].sort().join(), "5〜7位が宮若市・小竹町・鞍手町ではありません");
+check(fukuoka.every((id) => (raw(ID, P, id) ?? 0) >= 94 && (raw(ID, P, id) ?? 100) < 95), "宮若市・小竹町・鞍手町が94%台ではありません");
+
+// 都道府県: 1位は岡山県、2位は鳥取県、3位は東京都。最も低いのは和歌山県
+const prefTop = ranking(ID, P, "prefecture", "high", 3);
+check(prefTop.map((r) => r.entity_id).join() === [OKAYAMA, TOTTORI, TOKYO].join(), "都道府県の1〜3位が岡山県・鳥取県・東京都ではありません");
+check(ranking(ID, P, "prefecture", "low", 1)[0]?.entity_id === WAKAYAMA, "リサイクル率が最も低い都道府県が和歌山県ではありません");
+// 人口10万人以上の1位は鎌倉市
+const pop = new Map(rows(POP, PP, "municipality").map((r) => [r.entity_id, r.value ?? 0]));
+const big = ranking(ID, P, "municipality", "high", 5000).filter((r) => (pop.get(r.entity_id) ?? 0) >= 100000);
+check(big[0]?.entity_id === KAMAKURA, "人口10万人以上でリサイクル率の1位が鎌倉市ではありません");
+
+// ごみの量: 1人1日あたりが最も少ないのは京都府、次いで滋賀県・神奈川県。京都府のリサイクル率は全国より低い
+const wasteLow = ranking(WASTE, P, "prefecture", "low", 3);
+check(wasteLow.map((r) => r.entity_id).join() === [KYOTO, SHIGA, KANAGAWA].join(), "1人1日あたりのごみの量の少ない都道府県が京都府・滋賀県・神奈川県ではありません");
+check((raw(ID, P, KYOTO) ?? 100) < (nationalRaw(ID, P) ?? 0), "京都府のリサイクル率が全国より低くありません");
+---
+<Article slug="recycling-rate">
+  <p>
+    ごみのリサイクル率が最も高い市区町村は、埼玉県の日高市で{value(ID, P, HIDAKA)}でした（2024年度）。
+    出たごみのほとんどが、資源として再び使われています。
+    全国のリサイクル率は{pct(nationalRaw(ID, P))}で、90%を超える市町村は{formatNumber(over90, 0)}です。
+  </p>
+  <p>
+    リサイクル率は、市町村が集めたごみと、町内会などの集団回収の量を合わせたうち、資源として再び使われた量の割合です。
+    分別して集めた資源ごみのほか、ごみを処理したあとに資源として使った量も入ります。
+  </p>
+  <ArticleRanking id={ID} period={P} n={10} expect={[HIDAKA, NAKATOSA, MINE, TAGA, MIYAWAKA, KOTAKE, KURATE]} caption="ごみのリサイクル率が高い市区町村（2024年度）" />
+
+  <h2>日高市：燃やすごみをセメントの原料に</h2>
+  <p>
+    日高市は、燃やすごみを焼却せず、市内にあるセメント工場に処理を任せて、セメントの原料・燃料として使っています（日高市「一般廃棄物（ごみ）処理基本計画」）。
+    燃やすごみも資源として数えられるため、リサイクル率が100%近くになっていると考えられます。
+    市の計画では、焼却灰が出ないことも利点として挙げています。
+  </p>
+
+  <h2>美祢市：ごみを固形燃料にしてセメントに</h2>
+  <p>
+    3位の山口県美祢市（{value(ID, P, MINE)}）も、ごみをセメントに使っています。
+    家庭の「固形燃料化できるごみ」を市のカルストクリーンセンターで固形燃料にし、セメントの原料として使っています（美祢市「美祢地域 循環型社会形成推進地域計画」）。
+    2位は高知県の中土佐町（{value(ID, P, NAKATOSA)}）、4位は滋賀県の多賀町（{value(ID, P, TAGA)}）です。
+  </p>
+  <p>
+    5〜7位には、福岡県の宮若市・小竹町・鞍手町が並び、3市町とも94%台です。
+  </p>
+
+  <h2>都道府県では岡山県</h2>
+  <p>
+    都道府県で比べると、1位は岡山県（{value(ID, P, OKAYAMA)}）、2位は鳥取県（{value(ID, P, TOTTORI)}）、3位は東京都（{value(ID, P, TOKYO)}）です。
+    最も低いのは和歌山県の{value(ID, P, WAKAYAMA)}でした。
+    人口10万人を超える市では、神奈川県の鎌倉市が{value(ID, P, KAMAKURA)}で最も高くなっています。
+  </p>
+
+  <h2>ごみが少ないのは京都府</h2>
+  <p>
+    リサイクル率とは別に、1人1日あたりに出るごみの量を比べると、最も少ないのは京都府の{g(raw(WASTE, P, KYOTO))}です。
+    2位は滋賀県（{g(raw(WASTE, P, SHIGA))}）、3位は神奈川県（{g(raw(WASTE, P, KANAGAWA))}）で、全国では{g(nationalRaw(WASTE, P))}でした。
+    京都府のリサイクル率は{value(ID, P, KYOTO)}で、全国より低くなっています。ごみを減らすことと、出たごみを資源にすることは、別の物差しで測られています。
+  </p>
+  <ArticleRanking id={WASTE} period={P} level="prefecture" order="low" n={5} expect={[KYOTO, SHIGA, KANAGAWA]} caption="1人1日あたりのごみの量が少ない都道府県（2024年度）" />
+
+  <h2>大掃除のごみの行き先も、まちによって違う</h2>
+  <p>
+    リサイクル率が最も高いのは日高市の{value(ID, P, HIDAKA)}で、3位の美祢市とともに、ごみをセメントの原料などに使っていました。
+    同じごみでも、まちによって燃やされたり、セメントになったりと行き先が違います。
+    地図では、全国の市町村のリサイクル率と、1人1日あたりのごみの量を見られます。大掃除のついでに、自分のまちも確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${HIDAKA}&l=municipality`}>リサイクル率を地図で見る</a>
+    <a class="button secondary" href={`/map/?i=${WASTE}&p=${P}&a=${KYOTO}`}>ごみの量を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>環境省「一般廃棄物処理実態調査」の2024年度の値です。リサイクル率は環境省と同じ式で、量（トン）から計算しています。</li>
+    <li>町内会などの集団回収と、焼却灰をセメントの原料にした分なども含みます。スーパーの店頭回収など、市町村を通らずに資源になった分は含みません。</li>
+    <li>政令指定都市は市全体、東京都の23区は23区全体の値だけが公表されているため、区ごとの値はありません。</li>
+    <li>1人1日あたりのごみの量には、会社やお店から出るごみも含みます。働く人や観光客の多いまちは多くなります。</li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>
