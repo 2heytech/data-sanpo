@@ -1,0 +1,168 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleCompare from "../components/ArticleCompare.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import { about, check, compareRanking, man, rankNumber, raw, value } from "../lib/articleData";
+import { formatNumber } from "../lib/format";
+
+const ID = "households_total";
+const POP = "population_total";
+const PPH = "persons_per_household";
+const SINGLE = "single_person_household_share";
+const WITH_KIDS = "households_with_children_share";
+const P0 = "2020-10-01";
+const P = "2025-10-01";
+const OKINAWA = "pref-47";
+const TOKYO = "pref-13";
+const YAMAGATA = "pref-06";
+const KOCHI = "pref-39";
+const AOMORI = "pref-02";
+const OKUMA = "muni-07545";
+const TOMIOKA = "muni-07543";
+const NAMIE = "muni-07547";
+const HIRONO = "muni-07541";
+const CHUO = "muni-13102";
+const MINATO = "muni-13103";
+
+const ids = (list: { entity_id: string }[]) => list.map((r) => r.entity_id);
+const rate = (ratio: number | undefined) => `${formatNumber(Math.abs(((ratio ?? Number.NaN) - 1) * 100), 1)}%`;
+const persons = (id: string, period: string) => `${formatNumber(raw(PPH, period, id) ?? Number.NaN, 2)}人`;
+
+// 都道府県の世帯数と人口の、2020年から2025年への倍率
+const hh = compareRanking({ id: ID, period: P0 }, { id: ID, period: P }, "prefecture", "high", 47);
+const popRatio = new Map(compareRanking({ id: POP, period: P0 }, { id: POP, period: P }, "prefecture", "high", 47).map((r) => [r.entity_id, r.ratio]));
+const hhUp = hh.filter((r) => r.ratio > 1);
+const hhDown = hh.filter((r) => r.ratio < 1);
+const popDownHhUp = hhUp.filter((r) => (popRatio.get(r.entity_id) ?? Infinity) < 1);
+// 書き出し: 世帯が増えたのは33都道府県。人口も増えたのは東京都だけで、32府県は人口が減って世帯が増えた。1位は沖縄県
+check(hhUp.length === 33, "世帯数が2020年より増えた都道府県が33ではありません");
+check(popDownHhUp.length === 32 && !ids(popDownHhUp).includes(TOKYO) && (popRatio.get(TOKYO) ?? 0) > 1, "人口が減って世帯が増えたのが東京都以外の32府県ではありません");
+check(!ids(popDownHhUp).includes("pref-01"), "32府県に北海道が入っています（「府県」と書けません）");
+check(hh[0]?.entity_id === OKINAWA && hh[1]?.entity_id === TOKYO, "世帯数の増え方の1・2位が沖縄県・東京都ではありません");
+const okinawa = hh[0];
+const tokyo = hh[1];
+// 全国: 人口は減り、世帯は増えた
+const total = (list: typeof hh, at: "from" | "to") => list.reduce((s, r) => s + (r[at].value ?? Number.NaN), 0);
+const pops = compareRanking({ id: POP, period: P0 }, { id: POP, period: P }, "prefecture", "high", 47);
+const popLoss = total(pops, "from") - total(pops, "to");
+const hhGain = total(hh, "to") - total(hh, "from");
+check(popLoss > 0 && hhGain > 0, "全国で人口が減り、世帯が増えた、ではありません");
+const nationPph = (period: string) => total(pops, period === P0 ? "from" : "to") / total(hh, period === P0 ? "from" : "to");
+
+// 沖縄県: 人口はほぼ横ばい。一人暮らしの割合の上がり方は都道府県で最も大きい
+check(Math.abs((popRatio.get(OKINAWA) ?? 0) - 1) < 0.001, "沖縄県の人口がほぼ横ばい（±0.1%未満）ではありません");
+const single = compareRanking({ id: SINGLE, period: P0 }, { id: SINGLE, period: P }, "prefecture", "high", 47, [], { by: "difference" });
+check(single[0]?.entity_id === OKINAWA, "一人暮らし世帯の割合の上がり方の1位が沖縄県ではありません");
+check(single.every((r) => r.difference > 0), "一人暮らし世帯の割合が上がっていない都道府県があります");
+const singleNation = (at: "from" | "to") => (single.reduce((s, r) => s + (r[at].numerator ?? Number.NaN), 0)
+  / single.reduce((s, r) => s + (r[at].denominator ?? Number.NaN), 0)) * 100;
+// 東京都: 一人暮らしが半分を超える
+check((raw(SINGLE, P, TOKYO) ?? 0) > 50, "東京都の一人暮らし世帯の割合が半分を超えていません");
+// 山形県: 人口が7%減っても世帯は増えた。1世帯あたりの人数は全国で最も多く、減り方も最も大きい
+const yamagata = hh.find((r) => r.entity_id === YAMAGATA);
+check(!!yamagata && yamagata.ratio > 1 && (popRatio.get(YAMAGATA) ?? 1) < 0.935 && (popRatio.get(YAMAGATA) ?? 0) >= 0.925, "山形県の人口が7%以上減り、世帯が増えた、ではありません");
+check(rankNumber(PPH, P, YAMAGATA) === 1, "山形県の1世帯あたり人数が全国1位ではありません");
+compareRanking({ id: PPH, period: P0 }, { id: PPH, period: P }, "prefecture", "low", 1, [YAMAGATA], { by: "difference" });
+// 世帯が減った14道県: 下位は高知県・青森県。14のうち11は人口が5%以上減った
+check(hhDown.length === 14 && ids(hh.slice(-2)).join() === [AOMORI, KOCHI].join(), "世帯が減ったのが14で、最も減ったのが高知県・青森県、ではありません");
+const bigLoss = hhDown.filter((r) => (popRatio.get(r.entity_id) ?? 1) <= 0.95);
+check(bigLoss.length === 11, "世帯が減った14道県のうち、人口が5%以上減ったのが11ではありません");
+
+// 市区町村: 世帯が増えたのは940、うち706は人口が減った
+// 差で比べる（2020年に世帯がなかった双葉町も入れるため）
+const muniHh = compareRanking({ id: ID, period: P0 }, { id: ID, period: P }, "municipality", "high", 5000, [], { by: "difference" });
+const muniPop = new Map(compareRanking({ id: POP, period: P0 }, { id: POP, period: P }, "municipality", "high", 5000, [], { by: "difference" }).map((r) => [r.entity_id, r.difference]));
+const muniUp = muniHh.filter((r) => r.difference > 0);
+const muniPopDown = muniUp.filter((r) => (muniPop.get(r.entity_id) ?? Infinity) < 0);
+check(muniUp.length === 940 && muniPopDown.length === 706, "世帯が増えた市区町村が940、うち人口が減ったのが706、ではありません");
+// 1世帯あたりの人数が増えたのは13だけ。福島県の4町と中央区・港区が入る
+const pphUp = compareRanking({ id: PPH, period: P0 }, { id: PPH, period: P }, "municipality", "high", 5000, [], { by: "difference" }).filter((r) => r.difference > 0);
+check(pphUp.length === 13 && [OKUMA, TOMIOKA, NAMIE, HIRONO, CHUO, MINATO].every((id) => ids(pphUp).includes(id)),
+  "1世帯あたり人数が増えた市区町村が13で、福島県の4町と中央区・港区を含む、ではありません");
+// 大熊町: 子どものいる世帯の割合が大きく上がった
+check((raw(WITH_KIDS, P, OKUMA) ?? 0) - (raw(WITH_KIDS, P0, OKUMA) ?? Infinity) > 5, "大熊町の子どものいる世帯の割合が5ポイント以上上がっていません");
+check((raw(SINGLE, P0, OKUMA) ?? 0) > 90, "大熊町の2020年の一人暮らし世帯の割合が9割を超えていません");
+const hhCount = (r: (typeof hh)[number] | undefined, at: "from" | "to") => man(r?.[at].value ?? null);
+---
+<Article slug="households-increase-2025">
+  <p>
+    2025年国勢調査で、世帯の数が2020年より増えた都道府県は{formatNumber(hhUp.length, 0)}でした。
+    そのうち人口も増えたのは東京都だけで、残る{formatNumber(popDownHhUp.length, 0)}府県は、人口が減ったのに世帯が増えています。
+    増え方が最も大きいのは沖縄県で、{hhCount(okinawa, "from")}世帯から{hhCount(okinawa, "to")}世帯へ{rate(okinawa?.ratio)}増えました。
+  </p>
+  <p>
+    世帯は、同じ家で暮らしと家計をともにする人の集まりで、一人暮らしも1つの世帯と数えます。
+    全国では5年で人口が{about(popLoss)}人減った一方、世帯は{about(hhGain)}増えました。
+    1世帯あたりの人数は{formatNumber(nationPph(P0), 2)}人から{formatNumber(nationPph(P), 2)}人に減っています。
+  </p>
+  <ArticleCompare from={{ id: ID, period: P0, label: "2020年" }} to={{ id: ID, period: P, label: "2025年" }} level="prefecture" as="rate" n={10}
+    expect={[OKINAWA, TOKYO]} caption="世帯数の増え方（2020年→2025年）" />
+
+  <h2>沖縄県：人口は横ばいで、世帯が増えた</h2>
+  <p>
+    沖縄県の人口は{man(raw(POP, P0, OKINAWA))}人から{man(raw(POP, P, OKINAWA))}人と、ほとんど変わっていません。
+    それでも世帯が{rate(okinawa?.ratio)}増えたのは、1つの世帯で暮らす人が減ったためです。
+    1世帯あたりの人数は{persons(OKINAWA, P0)}から{persons(OKINAWA, P)}になりました。
+  </p>
+  <p>
+    一人暮らしの世帯の割合は{value(SINGLE, P0, OKINAWA)}から{value(SINGLE, P, OKINAWA)}に上がり、上がり方は都道府県で最も大きくなっています。
+    一人で暮らす人が増えて、世帯の数が押し上げられたと考えられます。
+  </p>
+
+  <h2>東京都：人口も世帯も増え、一人暮らしが半分を超える</h2>
+  <p>
+    2位の東京都は、人口が{rate(popRatio.get(TOKYO))}増え、世帯はそれを上回る{rate(tokyo?.ratio)}増えました。
+    一人暮らしの世帯の割合は{value(SINGLE, P, TOKYO)}で、世帯の半分以上が一人暮らしです。
+    <ArticleLink slug="single-households">一人暮らしの世帯の割合が高い市区町村</ArticleLink>
+  </p>
+
+  <h2>山形県：人口は7%減っても、世帯は増えた</h2>
+  <p>
+    人口の減り方が大きくても、世帯が増えた県があります。
+    山形県は人口が{rate(popRatio.get(YAMAGATA))}減りましたが、世帯は{rate(yamagata?.ratio)}増えました。
+    山形県は1世帯あたりの人数が全国で最も多い県で、{persons(YAMAGATA, P0)}から{persons(YAMAGATA, P)}へ、減り方も全国で最も大きくなっています。
+    大きな世帯が分かれて、世帯の数が保たれていると考えられます。
+  </p>
+  <p>
+    一方、世帯が減ったのは{formatNumber(hhDown.length, 0)}道県で、最も減ったのは高知県（{rate(hh.at(-1)?.ratio)}減）と青森県（{rate(hh.at(-2)?.ratio)}減）です。
+    {formatNumber(hhDown.length, 0)}のうち{formatNumber(bigLoss.length, 0)}は、人口が5%以上減った県でした。
+  </p>
+
+  <h2>市区町村では706で「人口は減って世帯は増えた」</h2>
+  <p>
+    市区町村では、世帯が増えたのは{formatNumber(muniUp.length, 0)}で、そのうち{formatNumber(muniPopDown.length, 0)}は人口が減ったのに世帯が増えたまちです。
+    逆に、1世帯あたりの人数が増えた市区町村は{formatNumber(pphUp.length, 0)}だけでした。
+    避難指示が解除された福島県の大熊町・富岡町・浪江町・広野町や、東京都の中央区・港区が入ります。
+  </p>
+  <p>
+    大熊町の1世帯あたりの人数は{persons(OKUMA, P0)}から{persons(OKUMA, P)}になり、子どものいる世帯の割合は{value(WITH_KIDS, P0, OKUMA)}から{value(WITH_KIDS, P, OKUMA)}に上がりました。
+    2020年はほとんどの世帯が一人暮らしだった町に、家族で暮らす人が増え始めたことが表れていると考えられます。
+    <ArticleLink slug="children-share-rise">子どもの割合が最も上がった大熊町の様子</ArticleLink>
+  </p>
+
+  <h2>人口が減っても世帯が増えたのは32府県</h2>
+  <p>
+    世帯が増えた{formatNumber(hhUp.length, 0)}都道府県のうち、人口も増えたのは東京都だけで、{formatNumber(popDownHhUp.length, 0)}府県は人口が減っても世帯が増えました。
+    一人暮らしの世帯の割合は47都道府県すべてで上がり、全国では{formatNumber(singleNation("from"), 1)}%から{formatNumber(singleNation("to"), 1)}%になっています。
+    世帯が小さくなり、数が増えていく流れは、人口の減る県にも広がっているようです。
+    地図では、全国の市区町村や町丁目ごとに、世帯の数や1世帯あたりの人数を見られます。自分のまちも確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${OKINAWA}&l=prefecture`}>世帯数を地図で見る</a>
+    <a class="button secondary" href={`/map/?i=${PPH}&p=${P}&a=${OKINAWA}&l=prefecture`}>1世帯あたり人数を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>2020年と2025年の国勢調査の値です。世帯の数には、寮・病院・施設などの「施設等の世帯」も含みます。</li>
+    <li>1世帯あたりの人数は、人口を世帯の数で割った値です。</li>
+    <li>
+      人口の少ない市区町村では、数人・数世帯の違いで割合が大きく変わります。
+      <ArticleLink slug="reading-public-data">公開データを読むときの注意</ArticleLink>
+    </li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

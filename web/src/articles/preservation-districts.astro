@@ -1,0 +1,169 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import ArticleRanking from "../components/ArticleRanking.astro";
+import { check, cityTotal, cityTotals, indicator, ranking, rows } from "../lib/articleData";
+import { loadFacilityPoints } from "../lib/data";
+import { formatNumber } from "../lib/format";
+
+const ID = "preservation_districts";
+// 文化財の数は、文化庁のデータベースを取得した日の1時点だけ（取り直したら新しい時点になる）
+const P = indicator(ID)?.periods.at(-1)?.period ?? "2026-10-18";
+const asOf = indicator(ID)?.periods.at(-1)?.label ?? "—";
+const KANAZAWA = "muni-17201";
+const HAGI = "muni-35204";
+const TAKAOKA = "muni-16202";
+const ISHIKAWA = "pref-17";
+const NAGANO = "pref-20";
+const KYOTO = "pref-26";
+const ZERO = ["pref-06", "pref-13", "pref-14", "pref-43"];
+
+// 重要伝統的建造物群保存地区の点（地区の名前・種別・選定の年月日）
+const districts = loadFacilityPoints("cultural_properties").filter((p) => p.kind === "重要伝統的建造物群保存地区");
+const inMuni = (id: string) => districts.filter((p) => p.municipality_id === id);
+const find = (name: string) => districts.find((p) => p.name.endsWith(name));
+const hasAll = (id: string, names: [string, string][]) =>
+  names.every(([n, subtype]) => inMuni(id).some((p) => p.name.endsWith(n) && p.subtype === subtype));
+const n = (x: number) => formatNumber(x, 0);
+
+const muniRows = rows(ID, P, "municipality").filter((r) => r.value !== null && r.value > 0);
+const total = muniRows.reduce((s, r) => s + (r.value ?? 0), 0);
+check(total === districts.length, "市区町村の数の合計と、地区の点の数が合いません");
+// 本文の「舞鶴市吉原を加えると131地区」は、地図のデータが130地区で吉原を含まないことが前提
+check(total === 130 && !districts.some((p) => p.name.includes("舞鶴")),
+  "重要伝統的建造物群保存地区が130地区でないか、舞鶴市吉原が入っています（本文の「131地区」「京都府も8地区」を直す）");
+
+// 市区町村: 金沢市・萩市が4地区で1位、京都市は区を合わせて4地区、ほかに4地区以上の市はない。3位は高岡市の3地区
+const top = ranking(ID, P, "municipality", "high", 3);
+check(top.map((r) => r.entity_id).join() === [KANAZAWA, HAGI, TAKAOKA].join() && top[0].value === 4 && top[1].value === 4 && top[2].value === 3,
+  "重要伝統的建造物群保存地区の上位が金沢市・萩市（4）・高岡市（3）ではありません");
+const kyotoCity = cityTotal(ID, P, "京都市");
+check(kyotoCity === 4, "京都市の区の合計が4地区ではありません");
+check(cityTotals(ID, P).filter((c) => c.city !== "京都市").every((c) => c.value === null || c.value < 4),
+  "京都市のほかに、区を合わせて4地区以上の政令指定都市があります");
+const twoPlus = muniRows.filter((r) => (r.value ?? 0) >= 2).length;
+check(hasAll(KANAZAWA, [["東山ひがし", "茶屋町"], ["主計町", "茶屋町"], ["卯辰山麓", "寺町"], ["寺町台", "寺町"]]),
+  "金沢市の4地区（東山ひがし・主計町の茶屋町、卯辰山麓・寺町台の寺町）が見つかりません");
+const munisWith = (subtype: string) => new Set(districts.filter((p) => p.subtype === subtype).map((p) => p.municipality_id));
+const countIn = (id: string | null, subtype: string) => districts.filter((p) => p.municipality_id === id && p.subtype === subtype).length;
+check([...munisWith("茶屋町")].every((id) => id === KANAZAWA || countIn(id, "茶屋町") < 2 || countIn(id, "寺町") < 2),
+  "金沢市のほかに、茶屋町と寺町が2つずつある市区町村があります");
+check(hasAll(TAKAOKA, [["山町筋", "商家町"], ["金屋町", "鋳物師町"], ["吉久", "在郷町"]]), "高岡市の3地区（山町筋・金屋町・吉久）が見つかりません");
+check(hasAll(HAGI,[["堀内地区", "武家町"], ["平安古地区", "武家町"], ["浜崎", "港町"], ["佐々並市", "宿場町"]]),
+  "萩市の4地区（堀内・平安古の武家町、浜崎の港町、佐々並市の宿場町）が見つかりません");
+check(hasAll("muni-26105", [["産寧坂", "門前町"], ["祇園新橋", "茶屋町"]]) && hasAll("muni-26101", [["上賀茂", "社家町"]])
+  && hasAll("muni-26108", [["嵯峨鳥居本", "門前町"]]), "京都市の4地区（産寧坂・祇園新橋・上賀茂・嵯峨鳥居本）が見つかりません");
+
+// 最初の選定（1976年9月4日）は7地区で、萩市の2地区と京都市の2地区が入る
+const FIRST = "1976年9月4日選定";
+const first = districts.filter((p) => p.date === FIRST);
+check(first.length === 7 && ["堀内地区", "平安古地区", "産寧坂", "祇園新橋"].every((x) => first.some((p) => p.name.endsWith(x))),
+  "1976年9月4日に選ばれた地区が7つでないか、萩市・京都市の地区が入っていません");
+
+// 都道府県: 石川県・長野県が8地区で並ぶ。京都府は7（2026年12月14日の舞鶴市吉原で8）。0は山形・東京・神奈川・熊本
+const prefTop = ranking(ID, P, "prefecture", "high", 3);
+check(prefTop.slice(0, 2).every((r) => r.value === 8) && [ISHIKAWA, NAGANO].every((p) => prefTop.slice(0, 2).some((r) => r.entity_id === p))
+  && prefTop[2].entity_id === KYOTO && prefTop[2].value === 7, "都道府県の上位が石川県・長野県（8）、京都府（7）ではありません");
+const zero = rows(ID, P, "prefecture").filter((r) => r.value === 0).map((r) => r.entity_id).sort();
+check(zero.join() === ZERO.join(), `重要伝統的建造物群保存地区のない都道府県が山形・東京・神奈川・熊本ではありません（${zero.join("・")}）`);
+const suzaka = find("須坂市須坂");
+check(suzaka?.municipality_id === "muni-20207" && suzaka.date === "2024年8月15日選定", "須坂市須坂が2024年8月15日の選定で見つかりません");
+check(inMuni("muni-20485").some((p) => p.name.endsWith("青鬼") && p.subtype === "山村集落"), "白馬村青鬼（山村集落）が見つかりません");
+check(find("妻籠宿")?.subtype === "宿場町" && find("奈良井")?.subtype === "宿場町", "長野県の妻籠宿・奈良井が宿場町で見つかりません");
+check(districts.filter((p) => p.municipality_id?.startsWith("muni-17")).map((p) => p.municipality_id).sort().join()
+  === [KANAZAWA, KANAZAWA, KANAZAWA, KANAZAWA, "muni-17204", "muni-17206", "muni-17206", "muni-17210"].join(),
+  "石川県の8地区が金沢市4・加賀市2・輪島市・白山市ではありません");
+
+// 種別: 「商家町」を含む地区が最も多い。いちばん新しいのは松江市美保関（2026年9月4日、最初の選定からちょうど50年）
+const bySubtype = new Map<string, number>();
+for (const p of districts) for (const s of (p.subtype ?? "").split("・")) bySubtype.set(s, (bySubtype.get(s) ?? 0) + 1);
+const subtypes = [...bySubtype].sort((a, b) => b[1] - a[1]);
+check(subtypes[0][0] === "商家町" && subtypes[1][0] === "山村集落" && subtypes[2][0] === "港町",
+  "種別の多い順が商家町・山村集落・港町ではありません");
+const merchant = bySubtype.get("商家町") ?? 0;
+const mihonoseki = find("松江市美保関");
+check(mihonoseki?.date === "2026年9月4日選定" && mihonoseki.subtype === "門前町・港町", "松江市美保関（門前町・港町、2026年9月4日選定）が見つかりません");
+const year = (p: { date?: string }) => Number(p.date?.slice(0, 4) ?? 0);
+const newest = [...districts].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+check(newest[0].name.endsWith("美保関") && districts.filter((p) => year(p) >= 2023).map((p) => p.name).sort().join()
+  === ["佐渡市小木町", "宇和島市津島町岩松", "松江市美保関", "須坂市須坂"].sort().join(),
+  "2023年以降に選ばれた地区が岩松・小木町・須坂・美保関の4つではありません");
+---
+<Article slug="preservation-districts">
+  <p>
+    宿場町や城下町、港町など、昔の町並みが残る地区を国が選ぶ「重要伝統的建造物群保存地区」。この地区が最も多いまちはどこでしょうか。
+    答えは石川県金沢市と山口県萩市で、どちらも4地区です。京都市も、区を合わせると4地区になり、3つの市が並びます。
+  </p>
+  <p>
+    文化庁の「国指定文化財等データベース」と「重要伝統的建造物群保存地区一覧」から、地区を市区町村ごとに数えました（{asOf}）。
+    全国の{n(total)}地区は{n(muniRows.length)}の市区町村にあり、2地区以上あるのは{n(twoPlus)}の市区町村です。
+  </p>
+  <ArticleRanking id={ID} period={P} n={twoPlus} atLeast={2} expect={[KANAZAWA, HAGI, TAKAOKA, "muni-26105"]} caption="重要伝統的建造物群保存地区が2地区以上ある市区町村" />
+
+  <h2>金沢市：2つの茶屋町と2つの寺町</h2>
+  <p>
+    金沢市の4地区は、ひがし茶屋街のある「東山ひがし」と、浅野川沿いの「主計町」の2つの茶屋町、
+    寺が集まる「卯辰山麓」と「寺町台」の2つの寺町です。茶屋町と寺町が2つずつ選ばれているのは金沢市だけです。
+    3位は富山県高岡市の3地区で、商家町の「山町筋」、鋳物の職人の町の「金屋町」、在郷町の「吉久」と、それぞれ違う種類の町並みです。
+  </p>
+
+  <h2>萩市：最初に選ばれた武家町</h2>
+  <p>
+    萩市の4地区は、武家屋敷の残る「堀内地区」と「平安古地区」の2つの武家町、港町の「浜崎」、宿場町の「佐々並市」です。
+    堀内地区と平安古地区は、重要伝統的建造物群保存地区が初めて選ばれた1976年9月4日の{n(first.length)}地区に入っています。
+    このとき、京都市の「産寧坂」と「祇園新橋」も選ばれました。
+  </p>
+
+  <h2>京都市：区を合わせて4地区</h2>
+  <p>
+    京都市は区ごとに数えているので、表では東山区の2地区（産寧坂・祇園新橋）だけが出ています。
+    ほかに北区の「上賀茂」（神社に仕える人の家が並ぶ社家町）と、右京区の「嵯峨鳥居本」（門前町）があり、市全体では{kyotoCity === null ? "—" : n(kyotoCity)}地区です。
+    <ArticleLink slug="cultural-properties">国宝・重要文化財の建物が多いまち</ArticleLink>
+  </p>
+
+  <h2>都道府県では石川県と長野県が8地区</h2>
+  <p>
+    都道府県では、石川県と長野県が8地区で並んで最も多くなります。石川県は金沢市の4地区に、加賀市の2地区と輪島市・白山市の地区を合わせた数です。
+    長野県は2024年に須坂市の「須坂」（製糸町・商家町）が選ばれて8地区になりました。妻籠宿・奈良井などの宿場町や、白馬村の山村集落「青鬼」もあります。
+    <ArticleLink slug="lodging-hakuba">白馬村の宿の多さ</ArticleLink>
+  </p>
+  <ArticleRanking id={ID} period={P} level="prefecture" n={9} expect={[ISHIKAWA, NAGANO, KYOTO]} caption="重要伝統的建造物群保存地区が多い都道府県" />
+  <p>
+    3位の京都府は7地区ですが、2026年12月14日に舞鶴市の「吉原」（漁師町）が選ばれ、京都府も8地区になりました。全国では131地区です。
+    一方、山形県・東京都・神奈川県・熊本県には、まだ1つもありません。
+  </p>
+
+  <h2>いちばん多い種類は商家町</h2>
+  <p>
+    地区の種類（種別）は、商人の町並みの「商家町」を含む地区が{n(merchant)}で最も多く、山村集落、港町と続きます。
+    いちばん新しく、2026年9月4日に選ばれたのは島根県松江市の「美保関」（門前町・港町）です。最初の選定から、ちょうど50年後の同じ日でした。
+    2023年からは、愛媛県宇和島市の「津島町岩松」、新潟県佐渡市の「小木町」、長野県須坂市の「須坂」と、美保関の4地区が選ばれています。
+  </p>
+
+  <h2>近くの古い町並みを地図で探す</h2>
+  <p>
+    重要伝統的建造物群保存地区は、金沢・萩・京都のような観光地だけでなく、山あいの集落や小さな港町にもあります。
+    地図で「文化財」の点を表示すると、地区の名前と種類、選ばれた年月日を見られます。旅の行き先に、近くの町並みを探してみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${KANAZAWA}&l=municipality`}>重要伝統的建造物群保存地区を地図で見る</a>
+    <a class="button secondary" href={`/map/?i=${ID}&p=${P}&a=${ISHIKAWA}&l=prefecture`}>都道府県で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>
+      文化庁の「国指定文化財等データベース」（2026年10月に取得）に、まだ載っていない4地区を文化庁の一覧から補って数えています（{asOf}）。
+      2026年12月14日に選ばれた舞鶴市吉原は、地図と表にはまだ入っていません。
+    </li>
+    <li>政令指定都市は区ごとに数えています。市全体の数は区の合計です。</li>
+    <li>
+      地区の広さはさまざまで、文化庁の一覧では、最も狭い金沢市主計町が0.6ha、最も広い南木曽町妻籠宿が1,245haです。地区の数が多いほど、町並みが広いわけではありません。
+    </li>
+    <li>種別は文化庁の一覧の分け方です。「門前町・港町」のように2つの種類を持つ地区は、それぞれに数えています。</li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

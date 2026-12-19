@@ -39,6 +39,34 @@ export interface Article {
 
 export const ARTICLES: Article[] = [
   {
+    slug: "preservation-districts",
+    title: "古い町並みが最も多いまちはどこ？：重要伝統的建造物群保存地区の数ランキング",
+    description: "昔の町並みを国が選ぶ重要伝統的建造物群保存地区は、石川県金沢市・山口県萩市と、区を合わせた京都市が4地区で最多です。都道府県では石川県と長野県が8地区。最初の選定から50年の美保関まで見ます。",
+    published: "2026-12-25",
+    theme: "travel",
+    indicators: ["preservation_districts"],
+    mapHref: "/map/?i=preservation_districts&a=muni-17201&l=municipality",
+  },
+  {
+    slug: "households-increase-2025",
+    title: "人口が減っても世帯が増えた都道府県はいくつ？：2025年国勢調査の世帯数ランキング",
+    description: "2025年国勢調査で世帯の数が2020年より増えた都道府県は33。人口も増えたのは東京都だけで、32府県は人口が減っても世帯が増えました。増え方1位の沖縄県、人口が7%減った山形県、世帯の人数が増えた13市区町村も見ます。",
+    published: "2026-12-23",
+    theme: "life",
+    indicators: ["households_total", "persons_per_household"],
+    mapIndicator: "persons_per_household",
+    mapHref: "/map/?i=households_total&p=2025-10-01&a=pref-47&l=prefecture",
+  },
+  {
+    slug: "aging-rate-decline-2025",
+    title: "高齢化率が5年前より下がったまちはどこ？：2025年国勢調査の65歳以上の割合",
+    description: "65歳以上の割合（高齢化率）が2020年より下がった市区町村は182でした（2025年国勢調査）。都道府県では大阪府だけが下がりました。1位の和歌山県北山村、人口が増えた北海道長万部町、大阪市の区を見ます。",
+    published: "2026-12-21",
+    theme: "population",
+    indicators: ["aged_65_plus_share", "population_change_rate"],
+    mapHref: "/map/?i=aged_65_plus_share&p=2025-10-01&a=muni-30427&l=municipality",
+  },
+  {
     slug: "flattest-prefecture",
     title: "日本一平らな県はどこ？：平らな土地の割合の都道府県ランキング",
     description: "傾きが3度未満の平らな土地の割合を都道府県で比べます。1位は埼玉県で、2位の茨城県とはわずかな差。傾きの平均では茨城県が1位、標高が最も低いのは千葉県です。平らな土地が少ない高知県や、東京都の利島村も見ます。",
