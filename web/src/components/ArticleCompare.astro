@@ -47,11 +47,15 @@ const countUnit = ["人", "世帯"].includes(toInd?.unit ?? "");
 // 小さい順（下がった順）に並べるときは「増えた」と書かない
 const ratioLabel = as === "share" ? "割合" : as === "points" ? (order === "low" ? "差" : countUnit ? "増えた数" : "増えた差") : as === "rate" ? "増減率" : "倍率";
 // 差の列は数だけを書き、単位（% の指標はポイント）は表の下の説明に書く（スマホの狭い列で折り返さないように）。
-// 値の列が3つあるので、地域の名前の列が細くなりすぎないように値の列を狭める。スマホでは列の幅を中身に合わせ（数は折り返さない）、
-// 都道府県名を（）なしで名前の下に書く（下の style）
+// 値の列が3つあるので、地域の名前の列が細くなりすぎないように値の列を狭める。列の幅は中身に合わせて広がるようにし、数は折り返さない
+// （7桁の世帯数のような長い値が、隣の列に重ならないように。#274）。スマホでは、都道府県名を（）なしで
+// 名前の下に書く（下の style）
 const pointsUnit = toInd?.unit === "%" ? "ポイント" : (toInd?.unit ?? "");
 const formulaNote = as === "points" && pointsUnit ? `、${pointsUnit}` : as === "rate" ? "、%" : "";
 const formula = as === "points" ? `${to.label}−${from.label}` : as === "rate" ? `${to.label}÷${from.label}−1` : `${to.label}÷${from.label}`;
+// 値の単位は、% のほかは列の見出しに1回だけ書く。各行に書くと、スマホで差・増減率の列が画面の外に出るため（#274）
+const unitInHead = (ind: typeof toInd) => !!ind?.unit && ind.unit !== "%";
+const cellText = (row: (typeof list)[number]["from"], ind: NonNullable<typeof toInd>) => formatValue(row, unitInHead(ind) ? { ...ind, unit: "" } : ind);
 // 町丁・字等の地図は全国を一度に出さないので、1位の町丁目を開く
 const mapArea = level === "small_area" && list[0] ? `&a=${list[0].entity_id}` : "";
 const digits = toInd?.digits ?? 1;
@@ -67,15 +71,16 @@ const ratioText = (r: (typeof list)[number]) => (as === "share" ? `${formatNumbe
         <caption>{caption}</caption>
         <thead><tr>
           <th class="num col-rank">順位</th><th>{level === "small_area" ? "町丁目" : LEVEL_NAME[level]}</th>
-          <th class="num col-value">{from.label}</th><th class="num col-value">{to.label}</th><th class="num col-value">{ratioLabel}</th>
+          <th class="num col-value">{from.label}{unitInHead(fromInd) && <span class="unit">（{fromInd.unit}）</span>}</th>
+          <th class="num col-value">{to.label}{unitInHead(toInd) && <span class="unit">（{toInd.unit}）</span>}</th><th class="num col-value">{ratioLabel}</th>
         </tr></thead>
         <tbody>
           {list.map((r) => (
             <tr>
               <td class="num">{`${formatNumber(r.rank, 0)}位`}</td>
               <td><a href={place(r.entity_id).href}>{place(r.entity_id).name}</a>{place(r.entity_id).pref && <span class="muted small pref"><span class="paren">（</span>{place(r.entity_id).pref}<span class="paren">）</span></span>}</td>
-              <td class="num">{formatValue(r.from, fromInd)}</td>
-              <td class="num">{formatValue(r.to, toInd)}</td>
+              <td class="num">{cellText(r.from, fromInd)}</td>
+              <td class="num">{cellText(r.to, toInd)}</td>
               <td class="num">{ratioText(r)}</td>
             </tr>
           ))}
@@ -90,16 +95,24 @@ const ratioText = (r: (typeof list)[number]) => (as === "share" ? `${formatNumbe
 )}
 
 <style>
-  table.ranking.compare-table .col-value { width: 7.5em; }
+  table.ranking.compare-table { table-layout: auto; }
+  table.ranking.compare-table .col-rank { width: 4.5em; }
+  table.ranking.compare-table .col-value { width: 7em; }
+  table.ranking.compare-table td.num { white-space: nowrap; overflow-wrap: normal; }
+  .unit { display: block; font-weight: normal; font-size: 0.85em; }
   @media (max-width: 640px) {
-    table.ranking.compare-table { table-layout: auto; }
     table.ranking.compare-table th, table.ranking.compare-table td { padding-left: 5px; padding-right: 5px; }
     table.ranking.compare-table .col-rank, table.ranking.compare-table .col-value { width: 1%; }
+    table.ranking.compare-table .col-value { min-width: 4.4em; }
     table.ranking.compare-table td:nth-child(2) { min-width: 4.2em; }
     table.ranking.compare-table th { font-size: 0.8rem; }
     table.ranking.compare-table th.col-rank { white-space: nowrap; }
-    table.ranking.compare-table td.num { font-size: 0.8rem; white-space: nowrap; overflow-wrap: normal; }
+    table.ranking.compare-table td.num { font-size: 0.8rem; }
     .pref { display: block; font-size: 0.75rem; }
     .paren { display: none; }
+  }
+  @media (max-width: 380px) {
+    table.ranking.compare-table th, table.ranking.compare-table td { padding-left: 3px; padding-right: 3px; }
+    table.ranking.compare-table td.num { font-size: 0.76rem; }
   }
 </style>
