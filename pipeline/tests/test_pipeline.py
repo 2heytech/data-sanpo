@@ -4390,6 +4390,27 @@ def test_child_medical_repeated_row(built, tmp_path):
         read_table(f)
 
 
+def test_nagoya_right_page_name_typo():
+    """名古屋市の表の見開き: 右ページの学校名が1つだけ誤植でも、人数が合えば左ページの名前で読む（#275）。"""
+    from tdm.ingest.school_readers.nagoya import _spread
+    left_rows = [("豊国", (5, 6, 11, 7, 8, 15, 9, 10, 19)), ("日比津", (20, 21, 41, 22, 23, 45, 24, 25, 49)),
+                 ("なごやか", (6, 10, 16, 11, 13, 24, 10, 7, 17)), ("中村区計", (31, 37, 68, 40, 44, 84, 43, 42, 85))]
+    left = "\n".join(f"{n}".ljust(12) + "".join(f"{v:8d}" for v in vals) for n, vals in left_rows)
+
+    def right(names):
+        rows = []
+        for name, (_, v) in zip(names, left_rows):
+            boys, girls = v[0] + v[3] + v[6], v[1] + v[4] + v[7]
+            rows.append(f"   {boys}   {girls}   {boys + girls}   3   3   12   {name}")
+        return "\n".join(rows)
+    got = _spread("p", left, right(["豊国", "日比津", "日比津", "中村区計"]), 3, 3)
+    assert [r[0] for r in got] == ["豊国", "日比津", "なごやか", "中村区計"] and all(r[3] for r in got)
+    assert got[2][1] == 57 and got[2][2] == [16, 24, 17]
+    # 2行違う・行の数が違う・区計の名前が違うときは読まない
+    for names in (["豊国", "豊国", "日比津", "中村区計"], ["豊国", "日比津", "なごやか"], ["豊国", "日比津", "なごやか", "中区計"]):
+        assert _spread("p", left, right(names), 3, 3) == [("(読めない見開き)", None, None, False)]
+
+
 def test_child_medical_numbered_marks(tmp_path):
     """令和8年度の表: 「※１」〜「※３」（名前との間に空白がある行もない行も）を読み、読めない行・注記のない印は止める（#275）。"""
     from tdm.ingest.cfa_child_medical import read_table
