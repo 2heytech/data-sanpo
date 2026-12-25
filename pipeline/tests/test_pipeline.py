@@ -4390,6 +4390,33 @@ def test_child_medical_repeated_row(built, tmp_path):
         read_table(f)
 
 
+def test_child_medical_numbered_marks(tmp_path):
+    """令和8年度の表: 「※１」〜「※３」（名前との間に空白がある行もない行も）を読み、読めない行・注記のない印は止める（#275）。"""
+    from tdm.ingest.cfa_child_medical import read_table
+    f = tmp_path / "child_medical.txt"
+    head = "こども医療費に対する助成の実施状況調査（令和８年４月１日時点）\n"
+    rows = ("  愛知県   12    みほん市　※２     18歳年度末    24歳年度末    無   無   無   無\n"
+            "  愛知県   36    ためし市 ※１     18歳年度末    24歳年度末    無   無   無   無\n"
+            "  山口県   15    かり町※３       22歳年度末    22歳年度末    無   無   無   無\n"
+            "  山口県   16    ふつう町        15歳年度末    18歳年度末    有   有   無   無\n")
+    notes = ("※１　18歳年度末以降は学生医療として実施しており、対象の大学等に通う者に限る。\n"
+             "※２　18歳年度末以降は学生医療として実施しており、対象は大学等に\n 通う者に限る。（一定の所得制限あり。）\n"
+             "※３　18歳年度末以降は学生医療として実施しており、対象は大学等に通う者に限る。（居住要件あり。）\n")
+    f.write_text(head + rows + notes, encoding="utf-8")
+    period, t = read_table(f)
+    assert period == "2026-04-01" and set(t) == {("23", "みほん市"), ("23", "ためし市"), ("35", "かり町"), ("35", "ふつう町")}
+    assert t[("23", "みほん市")]["inpatient"] == 24
+    assert t[("23", "みほん市")]["notes"][-1] == "18歳の年度末より後は、大学などに通う人だけが対象（一定の所得制限あり）"
+    assert t[("23", "ためし市")]["notes"][-1] == "18歳の年度末より後は、対象の大学などに通う人だけが対象"
+    assert t[("35", "かり町")]["notes"][-1].endswith("（居住要件あり）") and len(t[("35", "ふつう町")]["notes"]) == 2
+    f.write_text(head + rows + notes.split("※３")[0], encoding="utf-8")
+    with pytest.raises(ValueError, match="注記が読めません"):
+        read_table(f)
+    f.write_text(head + rows + "  山口県   17    よめない町   18歳年度末   18歳年度末   有（一部）   無   無   無\n" + notes, encoding="utf-8")
+    with pytest.raises(ValueError, match="よめない町"):
+        read_table(f)
+
+
 def test_water_fee_without_fee(tmp_path):
     # 料金が0円か空欄の市町村営の水道事業は、0円にせず値なし
     import csv

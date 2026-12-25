@@ -3,6 +3,7 @@ import re
 import statistics
 import subprocess
 import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from ..school_counts import SchoolCount
@@ -145,8 +146,10 @@ def _spread(where: str, left: str, right: str, ngrade: int, per: int) -> list[tu
     """見開き1つの行: (名前, 右ページの合計, 学年別, 左右が合うか)。"""
     lrows, rrows = _left_rows(left), _right_rows(right)
     if [n for n, _ in lrows] != [n for n, _ in rrows]:
-        log.warning("%s: 左右のページの行の名前が合わない %s / %s", where,
-                    [n for n, _ in lrows][:5], [n for n, _ in rrows][:5])
+        ln, rn = [n for n, _ in lrows], [n for n, _ in rrows]
+        diff = [(ln[i1:i2], rn[j1:j2]) for tag, i1, i2, j1, j2 in SequenceMatcher(None, ln, rn, autojunk=False).get_opcodes()
+                if tag != "equal"]
+        log.warning("%s: 左右のページの行の名前が合わない（左 %d 行・右 %d 行。違い: %s）", where, len(ln), len(rn), diff[:8])
         return [("(読めない見開き)", None, None, False)]
     ncol = ngrade * per
     full = [[e for e, _ in f] for _, f in lrows if len(f) == ncol]
