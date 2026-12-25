@@ -3835,6 +3835,25 @@ def test_agri_output(built):
     assert rows("agri_output", 2025, "prefectures")["pref-14"]["value"] == 600.0
 
 
+def test_agri_prefecture_table_in_multi_sheet_workbook(tmp_path):
+    """速報の Excel は表がいくつものシートに分かれる。見出しと都道府県の行がそろったシートを読み、なければ形を書いて止める（#275）。"""
+    from tdm.ingest.maff_agri_output import read_prefecture_table
+    from tdm.xlsx import write_sheets
+    head = [["", "計", "耕種", None, None, None, "畜産"], [None, None, "小計", "米", "野菜", "果実", "小計"]]
+    region = head + [["北海道", 100.0, 50.0, 10.0, 20.0, 5.0, 50.0], ["東北", 90.0, 60.0, 20.0, 20.0, 5.0, 30.0]]
+    actual = [["表1 実額"]] + head + [["北海道", 100.0, 50.0, 10.0, 20.0, 5.0, 50.0], ["青森県", 40.0, 30.0, "x", 8.0, 12.0, 10.0]]
+    share = [["表2 構成割合"]] + head + [["北海道", 1.0, 0.5, 0.1, 0.2, 0.1, 0.5], ["青森県", 1.0, 0.7, "x", 0.2, 0.3, 0.3]]
+    write_sheets(tmp_path / "a.xlsx", {"目次": [["目次"]], "地域別": region, "実額": actual, "割合": share})
+    t = read_prefecture_table(tmp_path / "a.xlsx")
+    assert t["02"] == {"農業産出額": 40.0, "米": "x", "野菜計": 8.0, "果実計": 12.0, "畜産計": 10.0} and set(t) == {"01", "02"}
+    write_sheets(tmp_path / "b.xlsx", {"目次": [["目次"]]})
+    with pytest.raises(ValueError, match="目次"):
+        read_prefecture_table(tmp_path / "b.xlsx")
+    write_sheets(tmp_path / "c.xlsx", {"年ごと": actual + [["北海道", 90.0, 40.0, 10.0, 20.0, 5.0, 50.0]]})
+    with pytest.raises(ValueError, match="北海道"):          # 同じ都道府県の行が2つ（年ごとの行など）は取り込まない
+        read_prefecture_table(tmp_path / "c.xlsx")
+
+
 def test_manufacturing_shipments(built):
     def rows(level):
         return {r["entity_id"]: r for r in load(built, f"values/manufacturing_shipments/2024-01-01/{level}.json")["rows"]}
