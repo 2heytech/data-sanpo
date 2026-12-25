@@ -19,6 +19,14 @@ KINDS_N = {t: n for t, n, _ in KINDS.values()}
 TYPE_WORD = {"elementary": "小学校", "junior_high": "中学校"}
 # PDF の字体・略し方を P29（学校の正式名）にそろえる
 ALIASES = {"御剱": "御劔", "たかしま小": "たかしま"}
+# P29（2023年度）にない学校の所在地（名古屋市「区の小・中学校一覧」、2026-12-25 に確認）。位置参照情報で地図の位置にする。
+# https://www.city.nagoya.jp/kodomo/schools/1015850/1015852/index.html
+ADDRESSES = {
+    ("elementary", "上志段味"): "名古屋市守山区大字上志段味字大塚1220番地の2",
+    ("elementary", "たかしま"): "名古屋市天白区高坂町89",
+    ("elementary", "みやこ"): "名古屋市千種区内山一丁目4-15",     # 2026年4月開校（内山小学校と大和小学校の統合）
+    ("junior_high", "なごやか"): "名古屋市中村区名駅四丁目19-1",
+}
 BRANCH = re.compile(r"^(.+)\((分校|.*校舎)\)$")   # 「川原（分校）」「日比野（南校舎）」
 
 
@@ -207,7 +215,8 @@ def _schools(fname: str, rows: list[tuple], school_type: str, ngrade: int, year:
             else:
                 log.debug("%s %s %s: 区計 %s %s と学校 %d 校の合計が一致", fname, school_type, name, rtotal, grades, len(ward))
                 result += [SchoolCount(pref="23", municipality="名古屋市", name=s[0], school_type=school_type,
-                                       year=year, total=s[1], grades={f"{g + 1}年": n for g, n in enumerate(s[2])})
+                                       year=year, total=s[1], grades={f"{g + 1}年": n for g, n in enumerate(s[2])},
+                                       address=ADDRESSES.get((school_type, s[0])))
                            for s in ward if s[1]]
             ward, cur = [], None
         elif SPECIAL.match(name):

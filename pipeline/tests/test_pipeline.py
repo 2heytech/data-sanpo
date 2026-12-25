@@ -4411,6 +4411,14 @@ def test_nagoya_right_page_name_typo():
         assert _spread("p", left, right(names), 3, 3) == [("(読めない見開き)", None, None, False)]
 
 
+def test_nagoya_address_of_new_school():
+    """P29 にない学校には所在地を付け、地図の位置を求められるようにする（#275）。"""
+    from tdm.ingest.school_readers.nagoya import _schools
+    rows = [("内山北", 12, [2] * 6, True), ("みやこ", 18, [3] * 6, True), ("千種区計", 30, [5] * 6, True)]
+    got = {s.name: s.address for s in _schools("p", rows, "elementary", 6, 2026)}
+    assert got == {"内山北": None, "みやこ": "名古屋市千種区内山一丁目4-15"}
+
+
 def test_child_medical_numbered_marks(tmp_path):
     """令和8年度の表: 「※１」〜「※３」（名前との間に空白がある行もない行も）を読み、読めない行・注記のない印は止める（#275）。"""
     from tdm.ingest.cfa_child_medical import read_table
