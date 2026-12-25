@@ -176,7 +176,7 @@ def read_prefecture_table(path: Path) -> dict[str, dict[str, float | str]]:
     （同じ数なら前にあるもの。実額は構成割合などより前にある）を読む。農業地域別の表（北海道・東北…沖縄）は行が少ないので選ばれない。"""
     sheets = _workbook_sheets(path)
     usable = [(name, rows, *c) for name, rows in sheets if (c := _prefecture_columns(rows))]
-    found = max(usable, key=lambda t: len({_prefecture_code(r[t[3]]) for r in t[1][t[2]:] if len(r) > t[3]}), default=None)
+    found = max(usable, key=lambda t: len({_prefecture_code(r[t[3]]) for r in t[1][t[2]:] if len(r) > t[3]} - {None}), default=None)
     if found is None:
         raise ValueError(f"{path.name}: 都道府県別の農業産出額の表が見つかりません。\n{_sheets_hint(sheets)}")
     name, rows, first, c_name, cols = found
