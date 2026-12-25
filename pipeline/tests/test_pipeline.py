@@ -427,6 +427,17 @@ def test_size_report_flags_oversized_files():
     assert rep["errors"] and rep["warnings"]
 
 
+def test_size_report_counts_bundled_summaries(monkeypatch):
+    """ファイル数の上限は、凡例と都道府県の値を指標ごとにまとめた後（#272）の数で確かめる（#275）。"""
+    from tdm import export
+    paths = [f"values/{i}/{p}/{n}.json" for i in ("a", "b") for p in ("2024-01-01", "2025-01-01")
+             for n in ("legend", "prefectures", "municipalities")]
+    assert export.deployed_file_count(paths) == 4 + 2                # 市区町村の値4つと、指標ごとのまとめ2つ
+    monkeypatch.setattr(export, "FILE_COUNT_LIMIT", 6)
+    rep = export.size_report([{"path": p, "bytes": 1, "gzip_bytes": 1} for p in paths], "v", None)
+    assert rep["errors"] == []
+
+
 def test_fetch_rejects_html_and_extracts_zip(tmp_path):
     import io
     import zipfile
@@ -463,6 +474,29 @@ def test_fetch_falls_back_to_previous_download(tmp_path):
              "download_files": {"a.csv": "https://example.invalid/a.csv", "b.csv": "https://example.invalid/b.csv"}}
     first = fetch_source("m", multi, tmp_path / "m", downloader=lambda u: b"x,y\n1,2\n")
     assert fetch_source("m", multi, tmp_path / "m", downloader=refuse) == first
+
+
+def test_refetch_since_downloads_corrected_files(tmp_path):
+    """refetch_since より前に取得したファイルは、URL が同じでも取り直す（配布元が中身だけ直した出典。#275）。"""
+    from tdm.fetch import fetch_source
+    base = {"url": "https://example.invalid/page", "download_url": "https://example.invalid/{pref}.csv",
+            "download_filename": "a.csv", "per_prefecture": True}
+    got = []
+
+    def dl(u):
+        got.append(u)
+        return b"x\n1\n"
+    fetch_source("k", base, tmp_path, downloader=dl, prefs=["13"])
+    meta = tmp_path / "13" / "_fetch.json"
+    info = json.loads(meta.read_text(encoding="utf-8"))
+    meta.write_text(json.dumps({**info, "retrieved_at": "2026-11-20T23:30:00+00:00"}), encoding="utf-8")
+    fetch_source("k", base, tmp_path, downloader=dl, prefs=["13"])
+    assert len(got) == 1                                             # 指定がなければ取得済みを使う
+    cfg = {**base, "refetch_since": "2026-12-01"}
+    fetch_source("k", cfg, tmp_path, downloader=dl, prefs=["13"])
+    assert len(got) == 2                                             # 前に取得したものは取り直す
+    fetch_source("k", cfg, tmp_path, downloader=dl, prefs=["13"])
+    assert len(got) == 2                                             # 取り直した後はまた使う
 
 
 def test_download_retries_incomplete_read(monkeypatch):
@@ -1363,7 +1397,7 @@ def test_school_matching():
 
 def test_kokode_nurseries(built):
     nc = load(built, "places/nursery_capacity.json")
-    assert [p["period"] for p in nc["periods"]] == ["2026-05-01", "2026-10-17"]   # 都の一覧と、ここdeサーチの取得日
+    assert [p["period"] for p in nc["periods"]] == ["2026-10-01", "2026-10-17"]   # 都の一覧と、ここdeサーチの取得日
     by = {p["name"]: p for p in nc["points"]}
     # 通常営業の認可保育所・認定こども園・小規模保育だけ（家庭的保育・休止中・幼稚園は除く）
     assert {n for n, p in by.items() if p["municipality_id"].startswith("muni-14")} == {
@@ -3794,6 +3828,11 @@ def test_agri_output(built):
     p = rows("agri_output", 2023, "prefectures")
     assert p["pref-13"]["value"] == 4.4 and p["pref-14"]["value"] == 3.9
     assert rows("agri_output_rice", 2023, "prefectures")["pref-13"]["value"] is None
+    # 都道府県の値だけの新しい年（2025年）があっても、最初に表示するのは市町村の値がある年（#275）
+    ind = next(i for i in load(built, "indicators.json")["indicators"] if i["id"] == "agri_output")
+    assert {p["period"]: p["levels"] for p in ind["periods"]}["2025-01-01"] == ["prefecture"]
+    assert ind["default_period"] == "2024-01-01"
+    assert rows("agri_output", 2025, "prefectures")["pref-14"]["value"] == 600.0
 
 
 def test_manufacturing_shipments(built):

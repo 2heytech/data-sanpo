@@ -8,6 +8,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import re
 import sqlite3
 import subprocess
 from collections import defaultdict
@@ -464,7 +465,7 @@ def export_release(conn: sqlite3.Connection, catalog: dict[str, dict], out_root:
             "family": d.get("family"), "facets": d.get("facets"),
             "prefectures": sorted(covered),
             "periods": period_meta,
-            "default_period": _default_period(period_meta, d.get("levels", []))})
+            "default_period": _default_period(period_meta, d.get("levels", []), d.get("default_level"))})
     _write(out, "indicators.json", {"schema_version": SCHEMA_VERSION, "release_id": release_id,
                                     "indicators": indicator_out})
     used_sources |= export_stations(conn, catalog, out, release_id, ok_sources)
@@ -939,10 +940,14 @@ def export_nurseries(conn: sqlite3.Connection, catalog: dict[str, dict], out: Pa
     return used
 
 
-def _default_period(period_meta: list[dict], levels: list[str]) -> str:
+def _default_period(period_meta: list[dict], levels: list[str], default_level: str | None = None) -> str:
     """最初に表示する時点。町丁・字等まである指標は、町丁・字等の値がある最新の時点にする
-    （国勢調査の速報のように区市町村だけの新しい時点は、スライドバーで選べるようにするだけ）。"""
+    （国勢調査の速報のように区市町村だけの新しい時点は、スライドバーで選べるようにするだけ）。
+    default_level（indicators.toml）を書いた指標は、その単位の値がある最新の時点にする（農業産出額は都道府県の値が
+    市町村より先に公表されるので、市町村の値がそろうまで前の年を最初に出す。#275）。"""
     annual = [p for p in period_meta if not p["aggregate"]]
+    if default_level and (with_level := [p for p in annual if default_level in p["levels"]]):
+        return with_level[-1]["period"]
     if "small_area" in levels:
         fine = [p for p in annual if "small_area" in p["levels"]]
         if fine:
@@ -1040,6 +1045,16 @@ def _add_prefecture_rows(rows: dict, d: dict, munis_by_pref: dict[str, list]) ->
         rows[("prefecture", "prefectures")].extend(out)
 
 
+SUMMARIZED = re.compile(r"values/([^/]+)/[^/]+/(?:legend|prefectures)\.json")
+
+
+def deployed_file_count(paths: list[str]) -> int:
+    """配るときのファイル数。凡例と都道府県の値は、web/scripts/value-summaries.mjs が指標ごとに全時点で1ファイルに
+    まとめてから配る（#272）ので、まとめた後の数で数える（#275）。"""
+    bundled = [m.group(1) for p in paths if (m := SUMMARIZED.fullmatch(p))]
+    return len(paths) - len(bundled) + len(set(bundled))
+
+
 def size_report(files: list[dict], boundary_version: str,
                 default: tuple[str, str] | None) -> dict:
     """配信容量を集計し、目安を超えた項目を warnings / errors に入れる。"""
@@ -1047,8 +1062,9 @@ def size_report(files: list[dict], boundary_version: str,
     raw = {f["path"]: f["bytes"] for f in files}
     errors = [f"{p}: {b:,} bytes（Workers の1ファイル上限 25MiB 超過）"
               for p, b in raw.items() if b > WORKERS_FILE_LIMIT]
-    if len(files) > FILE_COUNT_LIMIT:
-        errors.append(f"ファイル数 {len(files):,}（Workers 無料枠の1版2万ファイルにページ分を残した上限 {FILE_COUNT_LIMIT:,} 超過）")
+    count = deployed_file_count([f["path"] for f in files])
+    if count > FILE_COUNT_LIMIT:
+        errors.append(f"ファイル数 {count:,}（Workers 無料枠の1版2万ファイルにページ分を残した上限 {FILE_COUNT_LIMIT:,} 超過）")
     initial_files = ["indicators.json", "areas.json", "sources.json",
                      f"boundaries/{boundary_version}/municipalities.geojson",
                      f"boundaries/{boundary_version}/prefectures.geojson"]
@@ -1069,8 +1085,8 @@ def size_report(files: list[dict], boundary_version: str,
         per_area[code] = (b + values
                           + by_path.get(f"{prefix}municipalities/{pref}.geojson", 0))
     warnings = []
-    if FILE_COUNT_WARN < len(files) <= FILE_COUNT_LIMIT:
-        warnings.append(f"ファイル数 {len(files):,}（目安 {FILE_COUNT_WARN:,}）")
+    if FILE_COUNT_WARN < count <= FILE_COUNT_LIMIT:
+        warnings.append(f"ファイル数 {count:,}（目安 {FILE_COUNT_WARN:,}）")
     if initial > INITIAL_LOAD_TARGET:
         warnings.append(f"初回表示の読み込みが圧縮後 {initial:,} bytes（目安 {INITIAL_LOAD_TARGET:,}）")
     for code, b in sorted(per_area.items(), key=lambda kv: -kv[1]):

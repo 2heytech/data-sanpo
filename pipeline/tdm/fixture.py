@@ -720,7 +720,7 @@ AGRI_ROWS = {   # (都道府県コード, 市町村コード, 市町村名) → 
     (14.0, 100.0, "みほん市"): {"農業産出額": 40.0, "米": 2.0, "野菜計": 25.0, "果実計": 4.0, "畜産計": 6.0},
 }
 AGRI_FILES = {2023: "index-22.xlsx", 2024: "index-25.xlsx"}
-# 生産農業所得統計の都道府県別農業産出額（億円。#155）。2024年だけ作る（2023年は市町村の合計になることを確かめる）。
+# 生産農業所得統計の都道府県別農業産出額（億円。#155）。2024・2025年だけ作る（2023年は市町村の合計になることを確かめる）。
 # 列は 計・耕種小計・米・野菜・果実・畜産小計・肉用牛 で、それぞれ順位の列が続く。名前に全角空白の入る形（.xls の年）も混ぜる
 AGRI_PREFECTURE_ROWS = {"北\u3000\u3000海\u3000\u3000道": [13000.0, 6000.0, 1800.0, 2300.0, 90.0, 7000.0, 1000.0],
                         "東\u3000\u3000京": [9.0, 7.0, "x", 5.0, 1.0, 2.0, "-"],
@@ -769,10 +769,12 @@ def _write_industry_tables(directory: Path) -> dict[str, Path]:
     for k, (name, values) in enumerate(AGRI_PREFECTURE_ROWS.items()):
         rows.append([name, f"({k + 1})"] + [c for v in values for c in (v, 1.0 if isinstance(v, float) else "-")])
     rows.append(["合計", None] + [1.0, None] * 7)
-    path = directory / "maff_agri_prefecture_2024" / "e015-06-009.xlsx"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_sheet(path, rows, "都道府県ア（実額）")
-    out["maff_agri_prefecture_2024"] = path
+    # 2025年は都道府県の表だけ（市町村の表より先に公表される。#275）
+    for year, name in ((2024, "e015-06-009.xlsx"), (2025, "e015-07-009.xlsx")):
+        path = directory / f"maff_agri_prefecture_{year}" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_sheet(path, rows, "都道府県ア（実額）")
+        out[f"maff_agri_prefecture_{year}"] = path
     rows = [[None, "2025年経済構造実態調査　製造業事業所調査（地域別統計表データ）"], [], [None, "参考．市区町村別統計表"],
             [], [], [], [],
             [None] * 7 + ["事業所数", "事業所数", "事業所数", "従業者数", "人件費", "原材料・燃料・電力の使用額等",
@@ -1350,7 +1352,7 @@ def _write_nurseries(directory: Path) -> Path:
     from .xlsx import write_sheet
     d = directory / "tokyo_nurseries_2026"
     d.mkdir(parents=True, exist_ok=True)
-    rows = [["社会福祉施設等一覧（令和8年5月1日時点）"], [],
+    rows = [["社会福祉施設等一覧（令和8年10月1日時点）"], [],
             ["設置", "施設名", "郵便番号", None, None, "所在地", "電話番号", None, None, None, None, "認可定員"]]
     for founder, name, address, cap, code in NURSERIES:
         rows.append([founder, name, "100", "-", "0000", address, "03", "-", "0000", "-", "0000", cap, code])
