@@ -204,11 +204,15 @@ def source_prefectures(cfg: dict, prefs: list[str]) -> list[str]:
     return [p for p in prefs if (allowed is None or p in allowed) and p not in excluded]
 
 
-def _already_fetched(dest: Path, url: str) -> list[Path] | None:
+def _already_fetched(dest: Path, url: str, since: str | None = None) -> list[Path] | None:
+    """同じ URL から取得済みのファイル。since（sources.toml の refetch_since。YYYY-MM-DD）を渡すと、それより前に
+    取得したものは使わない（配布元が同じ URL のまま中身を直した出典を取り直すため。#275）。"""
     meta = dest / "_fetch.json"
     if not meta.exists():
         return None
     info = json.loads(meta.read_text(encoding="utf-8"))
+    if since and info.get("retrieved_at", "") < since:
+        return None
     files = [dest / f for f in info.get("files", [])]
     if info.get("url") == url and files and all(f.exists() for f in files):
         return files
@@ -501,7 +505,7 @@ def fetch_source(key: str, cfg: dict, dest: Path, downloader=download,
                    .replace("{pref_dir}", cfg.get("pref_dirs", {}).get(pref, ""))
                    .replace("{pref_n}", str(int(pref))).replace("{pref3}", pref.zfill(3)))
             sub = dest / pref
-            cached = _already_fetched(sub, url)
+            cached = _already_fetched(sub, url, cfg.get("refetch_since"))
             if cached is None:
                 name = cfg.get("download_filename", "").replace("{pref}", pref) or None
                 get = (lambda u: _VERIFIED.pop(u, None) or downloader(u))
@@ -514,7 +518,7 @@ def fetch_source(key: str, cfg: dict, dest: Path, downloader=download,
             return _fetch_files_lenient(key, cfg["download_files"], dest, downloader)
         return _fetch_files(key, cfg["download_files"], dest, downloader)
     url = cfg.get("download_url")
-    if url and cfg.get("cache") and (cached := _already_fetched(dest, url)):
+    if url and cfg.get("cache") and (cached := _already_fetched(dest, url, cfg.get("refetch_since"))):
         return cached  # 変わらないファイル（過去の年の統計など）は取得済みのものを使う
     if not url:
         raise FetchError(f"[{key}] download_url が未設定です。手動で取得してください: {cfg['url']}")

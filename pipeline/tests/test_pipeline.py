@@ -427,6 +427,17 @@ def test_size_report_flags_oversized_files():
     assert rep["errors"] and rep["warnings"]
 
 
+def test_size_report_counts_bundled_summaries(monkeypatch):
+    """ファイル数の上限は、凡例と都道府県の値を指標ごとにまとめた後（#272）の数で確かめる（#275）。"""
+    from tdm import export
+    paths = [f"values/{i}/{p}/{n}.json" for i in ("a", "b") for p in ("2024-01-01", "2025-01-01")
+             for n in ("legend", "prefectures", "municipalities")]
+    assert export.deployed_file_count(paths) == 4 + 2                # 市区町村の値4つと、指標ごとのまとめ2つ
+    monkeypatch.setattr(export, "FILE_COUNT_LIMIT", 6)
+    rep = export.size_report([{"path": p, "bytes": 1, "gzip_bytes": 1} for p in paths], "v", None)
+    assert rep["errors"] == []
+
+
 def test_fetch_rejects_html_and_extracts_zip(tmp_path):
     import io
     import zipfile
@@ -463,6 +474,29 @@ def test_fetch_falls_back_to_previous_download(tmp_path):
              "download_files": {"a.csv": "https://example.invalid/a.csv", "b.csv": "https://example.invalid/b.csv"}}
     first = fetch_source("m", multi, tmp_path / "m", downloader=lambda u: b"x,y\n1,2\n")
     assert fetch_source("m", multi, tmp_path / "m", downloader=refuse) == first
+
+
+def test_refetch_since_downloads_corrected_files(tmp_path):
+    """refetch_since より前に取得したファイルは、URL が同じでも取り直す（配布元が中身だけ直した出典。#275）。"""
+    from tdm.fetch import fetch_source
+    base = {"url": "https://example.invalid/page", "download_url": "https://example.invalid/{pref}.csv",
+            "download_filename": "a.csv", "per_prefecture": True}
+    got = []
+
+    def dl(u):
+        got.append(u)
+        return b"x\n1\n"
+    fetch_source("k", base, tmp_path, downloader=dl, prefs=["13"])
+    meta = tmp_path / "13" / "_fetch.json"
+    info = json.loads(meta.read_text(encoding="utf-8"))
+    meta.write_text(json.dumps({**info, "retrieved_at": "2026-11-20T23:30:00+00:00"}), encoding="utf-8")
+    fetch_source("k", base, tmp_path, downloader=dl, prefs=["13"])
+    assert len(got) == 1                                             # 指定がなければ取得済みを使う
+    cfg = {**base, "refetch_since": "2026-12-01"}
+    fetch_source("k", cfg, tmp_path, downloader=dl, prefs=["13"])
+    assert len(got) == 2                                             # 前に取得したものは取り直す
+    fetch_source("k", cfg, tmp_path, downloader=dl, prefs=["13"])
+    assert len(got) == 2                                             # 取り直した後はまた使う
 
 
 def test_download_retries_incomplete_read(monkeypatch):
@@ -1363,7 +1397,7 @@ def test_school_matching():
 
 def test_kokode_nurseries(built):
     nc = load(built, "places/nursery_capacity.json")
-    assert [p["period"] for p in nc["periods"]] == ["2026-05-01", "2026-10-17"]   # 都の一覧と、ここdeサーチの取得日
+    assert [p["period"] for p in nc["periods"]] == ["2026-10-01", "2026-10-17"]   # 都の一覧と、ここdeサーチの取得日
     by = {p["name"]: p for p in nc["points"]}
     # 通常営業の認可保育所・認定こども園・小規模保育だけ（家庭的保育・休止中・幼稚園は除く）
     assert {n for n, p in by.items() if p["municipality_id"].startswith("muni-14")} == {
@@ -3794,6 +3828,30 @@ def test_agri_output(built):
     p = rows("agri_output", 2023, "prefectures")
     assert p["pref-13"]["value"] == 4.4 and p["pref-14"]["value"] == 3.9
     assert rows("agri_output_rice", 2023, "prefectures")["pref-13"]["value"] is None
+    # 都道府県の値だけの新しい年（2025年）があっても、最初に表示するのは市町村の値がある年（#275）
+    ind = next(i for i in load(built, "indicators.json")["indicators"] if i["id"] == "agri_output")
+    assert {p["period"]: p["levels"] for p in ind["periods"]}["2025-01-01"] == ["prefecture"]
+    assert ind["default_period"] == "2024-01-01"
+    assert rows("agri_output", 2025, "prefectures")["pref-14"]["value"] == 600.0
+
+
+def test_agri_prefecture_table_in_multi_sheet_workbook(tmp_path):
+    """速報の Excel は表がいくつものシートに分かれる。見出しと都道府県の行がそろったシートを読み、なければ形を書いて止める（#275）。"""
+    from tdm.ingest.maff_agri_output import read_prefecture_table
+    from tdm.xlsx import write_sheets
+    head = [["", "計", "耕種", None, None, None, "畜産"], [None, None, "小計", "米", "野菜", "果実", "小計"]]
+    region = head + [["北海道", 100.0, 50.0, 10.0, 20.0, 5.0, 50.0], ["東北", 90.0, 60.0, 20.0, 20.0, 5.0, 30.0]]
+    actual = [["表1 実額"]] + head + [["北海道", 100.0, 50.0, 10.0, 20.0, 5.0, 50.0], ["青森県", 40.0, 30.0, "x", 8.0, 12.0, 10.0]]
+    share = [["表2 構成割合"]] + head + [["北海道", 1.0, 0.5, 0.1, 0.2, 0.1, 0.5], ["青森県", 1.0, 0.7, "x", 0.2, 0.3, 0.3]]
+    write_sheets(tmp_path / "a.xlsx", {"目次": [["目次"]], "地域別": region, "実額": actual, "割合": share})
+    t = read_prefecture_table(tmp_path / "a.xlsx")
+    assert t["02"] == {"農業産出額": 40.0, "米": "x", "野菜計": 8.0, "果実計": 12.0, "畜産計": 10.0} and set(t) == {"01", "02"}
+    write_sheets(tmp_path / "b.xlsx", {"目次": [["目次"]]})
+    with pytest.raises(ValueError, match="目次"):
+        read_prefecture_table(tmp_path / "b.xlsx")
+    write_sheets(tmp_path / "c.xlsx", {"年ごと": actual + [["北海道", 90.0, 40.0, 10.0, 20.0, 5.0, 50.0]]})
+    with pytest.raises(ValueError, match="北海道"):          # 同じ都道府県の行が2つ（年ごとの行など）は取り込まない
+        read_prefecture_table(tmp_path / "c.xlsx")
 
 
 def test_manufacturing_shipments(built):
@@ -4329,6 +4387,62 @@ def test_child_medical_repeated_row(built, tmp_path):
     assert read_table(f)[1][("13", "ためし市")]["outpatient"] == 15
     f.write_text("\n".join(lines + [row.replace("15歳", "12歳")]) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="行が2つあります"):
+        read_table(f)
+
+
+def test_nagoya_right_page_name_typo():
+    """名古屋市の表の見開き: 右ページの学校名が1つだけ誤植でも、人数が合えば左ページの名前で読む（#275）。"""
+    from tdm.ingest.school_readers.nagoya import _spread
+    left_rows = [("豊国", (5, 6, 11, 7, 8, 15, 9, 10, 19)), ("日比津", (20, 21, 41, 22, 23, 45, 24, 25, 49)),
+                 ("なごやか", (6, 10, 16, 11, 13, 24, 10, 7, 17)), ("中村区計", (31, 37, 68, 40, 44, 84, 43, 42, 85))]
+    left = "\n".join(f"{n}".ljust(12) + "".join(f"{v:8d}" for v in vals) for n, vals in left_rows)
+
+    def right(names):
+        rows = []
+        for name, (_, v) in zip(names, left_rows):
+            boys, girls = v[0] + v[3] + v[6], v[1] + v[4] + v[7]
+            rows.append(f"   {boys}   {girls}   {boys + girls}   3   3   12   {name}")
+        return "\n".join(rows)
+    got = _spread("p", left, right(["豊国", "日比津", "日比津", "中村区計"]), 3, 3)
+    assert [r[0] for r in got] == ["豊国", "日比津", "なごやか", "中村区計"] and all(r[3] for r in got)
+    assert got[2][1] == 57 and got[2][2] == [16, 24, 17]
+    # 2行違う・行の数が違う・区計の名前が違うときは読まない
+    for names in (["豊国", "豊国", "日比津", "中村区計"], ["豊国", "日比津", "なごやか"], ["豊国", "日比津", "なごやか", "中区計"]):
+        assert _spread("p", left, right(names), 3, 3) == [("(読めない見開き)", None, None, False)]
+
+
+def test_nagoya_address_of_new_school():
+    """P29 にない学校には所在地を付け、地図の位置を求められるようにする（#275）。"""
+    from tdm.ingest.school_readers.nagoya import _schools
+    rows = [("内山北", 12, [2] * 6, True), ("みやこ", 18, [3] * 6, True), ("千種区計", 30, [5] * 6, True)]
+    got = {s.name: s.address for s in _schools("p", rows, "elementary", 6, 2026)}
+    assert got == {"内山北": None, "みやこ": "名古屋市千種区内山一丁目4-15"}
+
+
+def test_child_medical_numbered_marks(tmp_path):
+    """令和8年度の表: 「※１」〜「※３」（名前との間に空白がある行もない行も）を読み、読めない行・注記のない印は止める（#275）。"""
+    from tdm.ingest.cfa_child_medical import read_table
+    f = tmp_path / "child_medical.txt"
+    head = "こども医療費に対する助成の実施状況調査（令和８年４月１日時点）\n"
+    rows = ("  愛知県   12    みほん市　※２     18歳年度末    24歳年度末    無   無   無   無\n"
+            "  愛知県   36    ためし市 ※１     18歳年度末    24歳年度末    無   無   無   無\n"
+            "  山口県   15    かり町※３       22歳年度末    22歳年度末    無   無   無   無\n"
+            "  山口県   16    ふつう町        15歳年度末    18歳年度末    有   有   無   無\n")
+    notes = ("※１　18歳年度末以降は学生医療として実施しており、対象の大学等に通う者に限る。\n"
+             "※２　18歳年度末以降は学生医療として実施しており、対象は大学等に\n 通う者に限る。（一定の所得制限あり。）\n"
+             "※３　18歳年度末以降は学生医療として実施しており、対象は大学等に通う者に限る。（居住要件あり。）\n")
+    f.write_text(head + rows + notes, encoding="utf-8")
+    period, t = read_table(f)
+    assert period == "2026-04-01" and set(t) == {("23", "みほん市"), ("23", "ためし市"), ("35", "かり町"), ("35", "ふつう町")}
+    assert t[("23", "みほん市")]["inpatient"] == 24
+    assert t[("23", "みほん市")]["notes"][-1] == "18歳の年度末より後は、大学などに通う人だけが対象（一定の所得制限あり）"
+    assert t[("23", "ためし市")]["notes"][-1] == "18歳の年度末より後は、対象の大学などに通う人だけが対象"
+    assert t[("35", "かり町")]["notes"][-1].endswith("（居住要件あり）") and len(t[("35", "ふつう町")]["notes"]) == 2
+    f.write_text(head + rows + notes.split("※３")[0], encoding="utf-8")
+    with pytest.raises(ValueError, match="注記が読めません"):
+        read_table(f)
+    f.write_text(head + rows + "  山口県   17    よめない町   18歳年度末   18歳年度末   有（一部）   無   無   無\n" + notes, encoding="utf-8")
+    with pytest.raises(ValueError, match="よめない町"):
         read_table(f)
 
 

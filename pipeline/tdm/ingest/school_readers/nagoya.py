@@ -3,6 +3,7 @@ import re
 import statistics
 import subprocess
 import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from ..school_counts import SchoolCount
@@ -18,6 +19,14 @@ KINDS_N = {t: n for t, n, _ in KINDS.values()}
 TYPE_WORD = {"elementary": "小学校", "junior_high": "中学校"}
 # PDF の字体・略し方を P29（学校の正式名）にそろえる
 ALIASES = {"御剱": "御劔", "たかしま小": "たかしま"}
+# P29（2023年度）にない学校の所在地（名古屋市「区の小・中学校一覧」、2026-12-25 に確認）。位置参照情報で地図の位置にする。
+# https://www.city.nagoya.jp/kodomo/schools/1015850/1015852/index.html
+ADDRESSES = {
+    ("elementary", "たかしま"): "名古屋市天白区高坂町89",
+    ("elementary", "みやこ"): "名古屋市千種区内山一丁目4-15",     # 2026年4月開校（内山小学校と大和小学校の統合）
+    ("junior_high", "なごやか"): "名古屋市中村区名駅四丁目19-1",
+    ("junior_high", "上志段味"): "名古屋市守山区大字上志段味字稲堀田新田1764番地の1",
+}
 BRANCH = re.compile(r"^(.+)\((分校|.*校舎)\)$")   # 「川原（分校）」「日比野（南校舎）」
 
 
@@ -113,7 +122,8 @@ def read_nagoya(files: list[Path], cfg: dict) -> list[SchoolCount]:
     pdftotext -layout -fixed 4 でテキストにし、左ページの数は右端の位置で列（学年・男女）を決める（列の位置はその
     ページの全部の欄が埋まった行の中央値）。左右のページの行は同じ順に並ぶので、名前が全部一致することを確かめて組にする。
 
-    確かめていること（合わない学校・区は出さない）: 左右のページの行の名前が同じ順で一致すること、各行の左ページの
+    確かめていること（合わない学校・区は出さない）: 左右のページの行の名前が同じ順で一致すること（学校名が1行だけ違う見開きは、
+    人数が合えば左ページの名前で読む。2026年度の「なごやか」）、各行の左ページの
     合計が右ページの合計と一致すること（男＋女＝合計も）、中学校は学年ごとに男＋女＝計、学年別の合計が総数と一致すること、
     区ごとに学校の合計（学年・男女別）が「〇〇区計」の行と一致すること。
 
@@ -144,9 +154,16 @@ def read_nagoya(files: list[Path], cfg: dict) -> list[SchoolCount]:
 def _spread(where: str, left: str, right: str, ngrade: int, per: int) -> list[tuple]:
     """見開き1つの行: (名前, 右ページの合計, 学年別, 左右が合うか)。"""
     lrows, rrows = _left_rows(left), _right_rows(right)
-    if [n for n, _ in lrows] != [n for n, _ in rrows]:
-        log.warning("%s: 左右のページの行の名前が合わない %s / %s", where,
-                    [n for n, _ in lrows][:5], [n for n, _ in rrows][:5])
+    ln, rn = [n for n, _ in lrows], [n for n, _ in rrows]
+    typos = [(a, b) for a, b in zip(ln, rn) if a != b] if len(ln) == len(rn) else []
+    if len(typos) == 1 and not any(SPECIAL.match(n) or n.endswith("計") for n in typos[0]):
+        # 右ページの学校名の誤植（No.221 の中村区は「なごやか」の行に「日比津」）。左ページの名前で読む。
+        # 行の人数が左右で合うことと、区計と合うことを、ほかの行と同じく下で確かめる
+        log.info("%s: 右ページの学校名「%s」を左ページの「%s」として読む", where, typos[0][1], typos[0][0])
+    elif ln != rn:
+        diff = [(ln[i1:i2], rn[j1:j2]) for tag, i1, i2, j1, j2 in SequenceMatcher(None, ln, rn, autojunk=False).get_opcodes()
+                if tag != "equal"]
+        log.warning("%s: 左右のページの行の名前が合わない（左 %d 行・右 %d 行。違い: %s）", where, len(ln), len(rn), diff[:8])
         return [("(読めない見開き)", None, None, False)]
     ncol = ngrade * per
     full = [[e for e, _ in f] for _, f in lrows if len(f) == ncol]
@@ -198,7 +215,8 @@ def _schools(fname: str, rows: list[tuple], school_type: str, ngrade: int, year:
             else:
                 log.debug("%s %s %s: 区計 %s %s と学校 %d 校の合計が一致", fname, school_type, name, rtotal, grades, len(ward))
                 result += [SchoolCount(pref="23", municipality="名古屋市", name=s[0], school_type=school_type,
-                                       year=year, total=s[1], grades={f"{g + 1}年": n for g, n in enumerate(s[2])})
+                                       year=year, total=s[1], grades={f"{g + 1}年": n for g, n in enumerate(s[2])},
+                                       address=ADDRESSES.get((school_type, s[0])))
                            for s in ward if s[1]]
             ward, cur = [], None
         elif SPECIAL.match(name):

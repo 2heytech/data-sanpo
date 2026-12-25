@@ -32,13 +32,15 @@ from pathlib import Path
 
 from ..db import delete_area_observations, insert_observation
 from ..regions import PREFECTURES, prefecture_entity_id
-from ..xlsx import read_sheet
+from ..xlsx import read_sheet, sheet_names
 
 KIND = "maff_agri_output"
 SUPPRESSED = "x"
 ZERO = "-"
 # 都道府県別の表の列（見出しの文字）→ 市町村別の表の品目（agri_item）
 PREFECTURE_ITEMS = {"計": "農業産出額", "米": "米", "野菜": "野菜計", "果実": "果実計", "畜産": "畜産計"}
+# 都道府県別の表の都道府県名（「北海道」「青森」…「沖縄」）→ 都道府県コード
+PREFECTURE_NAMES = {n if n == "北海道" else re.sub(r"[都府県]$", "", n): c for c, n in PREFECTURES.items()}
 
 
 def _code(pref, muni) -> str:
@@ -121,20 +123,27 @@ def _norm(v) -> str:
     return re.sub(r"\s", "", str(v)) if v is not None else ""
 
 
-def _workbook_rows(path: Path) -> list[list]:
+def _workbook_sheets(path: Path) -> list[tuple[str, list[list]]]:
+    """[(シート名, 行)]。"""
     if zipfile.is_zipfile(path) and "xl/workbook.xml" in zipfile.ZipFile(path).namelist():
-        return read_sheet(path)
+        return [(name, read_sheet(path, i)) for i, name in enumerate(sheet_names(path))]
     import xlrd   # 旧形式の Excel（.xls。2021年以前の表）
-    sheet = xlrd.open_workbook(str(path)).sheet_by_index(0)
-    return [[None if v == "" else v for v in sheet.row_values(i)] for i in range(sheet.nrows)]
+    return [(sheet.name, [[None if v == "" else v for v in sheet.row_values(i)] for i in range(sheet.nrows)])
+            for sheet in xlrd.open_workbook(str(path)).sheets()]
 
 
-def read_prefecture_table(path: Path) -> dict[str, dict[str, float | str]]:
-    """生産農業所得統計の都道府県別の表。都道府県コード2桁 → 品目（agri_item）→ 億円 の数値か「x」「…」。"""
-    rows = _workbook_rows(path)
-    names = {re.sub(r"[都府県]$", "", n) if n != "北海道" else n: c for c, n in PREFECTURES.items()}
-    first = next(i for i, r in enumerate(rows) if r and _norm(r[0]) in names)
-    head = [[_norm(c) for c in r] for r in rows[:first]]
+def _prefecture_code(cell) -> str | None:
+    """都道府県名のセル（「北海道」「青森」「青森県」「東　京」）→ 都道府県コード2桁。"""
+    name = _norm(cell)
+    return PREFECTURE_NAMES.get(name) or PREFECTURE_NAMES.get(re.sub(r"[都府県]$", "", name))
+
+
+def _prefecture_columns(rows: list[list]) -> tuple[int, int, dict[str, int]] | None:
+    """(都道府県の行が始まる行, 都道府県名の列, 見出し → 値の列)。都道府県名か見出しが足りないシートは None。"""
+    first = next(((i, j) for i, r in enumerate(rows) for j, c in enumerate(r[:5]) if _prefecture_code(c)), None)
+    if first is None:
+        return None
+    head = [[_norm(c) for c in r] for r in rows[:first[0]]]
     cols: dict[str, int] = {}
     for label in PREFECTURE_ITEMS:
         if label == "畜産":
@@ -144,11 +153,36 @@ def read_prefecture_table(path: Path) -> dict[str, dict[str, float | str]]:
         else:
             hit = next((j for r in head for j, c in enumerate(r) if c == label), None)
         if hit is None:
-            raise KeyError(f"{path.name}: 列「{label}」が見つかりません")
+            return None
         cols[label] = hit
+    return (*first, cols)
+
+
+def _sheets_hint(sheets: list[tuple[str, list[list]]]) -> str:
+    """表の形が思っていたものと違うときに、形を確かめるための抜き出し（取込を止めるときのエラーに付ける）。"""
+    lines = []
+    for name, rows in sheets[:8]:
+        lines.append(f"シート「{name}」（{len(rows)}行）")
+        for i, r in enumerate(rows[:22]):
+            cells = [f"{j}:{_norm(c)[:14]}" for j, c in enumerate(r) if _norm(c)]
+            if cells:
+                lines.append(f"  {i + 1}行目 " + " ".join(cells[:34]))
+    return "\n".join(lines)
+
+
+def read_prefecture_table(path: Path) -> dict[str, dict[str, float | str]]:
+    """生産農業所得統計の都道府県別の表。都道府県コード2桁 → 品目（agri_item）→ 億円 の数値か「x」「…」。
+    速報のように表がいくつものシートに分かれた Excel では、見出しがそろったシートのうち、都道府県の行が最も多いもの
+    （同じ数なら前にあるもの。実額は構成割合などより前にある）を読む。農業地域別の表（北海道・東北…沖縄）は行が少ないので選ばれない。"""
+    sheets = _workbook_sheets(path)
+    usable = [(name, rows, *c) for name, rows in sheets if (c := _prefecture_columns(rows))]
+    found = max(usable, key=lambda t: len({_prefecture_code(r[t[3]]) for r in t[1][t[2]:] if len(r) > t[3]} - {None}), default=None)
+    if found is None:
+        raise ValueError(f"{path.name}: 都道府県別の農業産出額の表が見つかりません。\n{_sheets_hint(sheets)}")
+    name, rows, first, c_name, cols = found
     out: dict[str, dict[str, float | str]] = {}
     for r in rows[first:]:
-        code = names.get(_norm(r[0]) if r else "")
+        code = _prefecture_code(r[c_name]) if len(r) > c_name else None
         if code is None:
             continue
         items: dict[str, float | str] = {}
@@ -159,6 +193,12 @@ def read_prefecture_table(path: Path) -> dict[str, dict[str, float | str]]:
             else:
                 s = _norm(v)
                 items[PREFECTURE_ITEMS[label]] = 0.0 if s == ZERO else (SUPPRESSED if s.lower() == SUPPRESSED else "…")
+        total = items["農業産出額"]
+        parts = sum(v for k, v in items.items() if k != "農業産出額" and isinstance(v, float))
+        # 実額の表でない・年ごとに行がある・列がずれているときは取り込まない（数億円の差は四捨五入）
+        if code in out or (isinstance(total, float) and parts > total + 5):
+            raise ValueError(f"{path.name}: シート「{name}」の {PREFECTURES[code]} の行が読めません（{items}）。\n"
+                             + _sheets_hint([(name, rows)]))
         out[code] = items
     return out
 
@@ -170,7 +210,10 @@ def ingest_prefectures(conn: sqlite3.Connection, path: Path, source_id: str, cat
     prefs = {r[0] for r in conn.execute("SELECT entity_id FROM entities WHERE entity_type = 'prefecture'")}
     period = dict(period_start=f"{year}-01-01", period_end=f"{year}-12-31", period_kind="calendar_year",
                   source_id=source_id)
-    result = {"year": year, "prefectures": len(table), "suppressed": 0}
+    result = {"year": year, "prefectures": len(table), "suppressed": 0,
+              # 公表資料の数字と照らすため、産出額の多い5道府県（億円）をログに残す
+              "top": {PREFECTURES[c]: t for t, c in sorted(((v["農業産出額"], c) for c, v in table.items()
+                                                           if isinstance(v["農業産出額"], float)), reverse=True)[:5]}}
     for indicator_id, d in targets.items():
         delete_area_observations(conn, indicator_id, period["period_start"], keep_source=source_id, levels=("pref",))
         base = dict(indicator_id=indicator_id, definition_version=d["definition_version"], **period)

@@ -6,8 +6,10 @@ pdftotext -layout で確認）: 1行が1市区町村（全国1,741。政令指�
 「北海道 1 札幌市 18歳年度末 18歳年度末 有 有 有 有」のように、都道府県名・番号・市区町村名・対象年齢（通院・入院）・
 所得制限（通院・入院）・一部自己負担（通院・入院）。対象年齢は「◯歳年度末」か「就学前」（6歳の年度末まで）。
 ページごとに見出しの行がくり返される（ページの境目で同じ番号の同じ行がくり返されることもある）。
-名前に「※」が付く市町村は、18歳の年度末より後は大学などに通う人だけが対象（注記）。番号は表の通し番号で、
-市区町村コードではないので、都道府県の中の名前で地図の市区町村に合わせる。
+名前に「※」が付く市町村は、18歳の年度末より後は大学などに通う人だけが対象（注記）。令和8年度の表では「※１」〜「※３」に
+分かれ（所得制限・居住要件の違い）、「豊田市 ※２」のように名前との間に空白が入る行もある（#275）。条件は表の下の注記の
+文から読む。番号は表の通し番号で、市区町村コードではないので、都道府県の中の名前で地図の市区町村に合わせる。
+都道府県名と番号で始まるのに読めない行があれば、値なしにせず取込を止める。
 PDF は pdftotext（poppler-utils）でテキストにしてから読む。テストの見本は同じ形のテキスト（.txt）を使う。
 政令指定都市の助成は市全体の制度なので、区にも市の値を入れ、そのことを注記に書く（制度の内容で、数を割り振る
 ものではない）。都道府県の値は作らない。
@@ -26,14 +28,17 @@ from .isj_geocode import normalize_municipality
 from .mext_school_aid import pdf_text
 
 KIND = "cfa_child_medical"
-ROW = re.compile(r"^\s*(\S+?[都道府県])\s+\d+\s+(\S+)\s+(\S+)\s+(\S+)\s+([有無])\s+([有無])\s+([有無])\s+([有無])\s*$")
+ROW = re.compile(r"^\s*(\S+?[都道府県])\s+\d+\s+([^\s※]+)\s*(※[0-9０-９]*)?\s+(\S+)\s+(\S+)"
+                 r"\s+([有無])\s+([有無])\s+([有無])\s+([有無])\s*$")
+ROW_START = re.compile(r"^\s*\S+?[都道府県]\s+\d+\s")   # 市区町村の行の始まり（読めない行を見落とさないため）
+# 表の下の注記（空白を除いて NFKC にした文）: ※の番号・「対象は大学等」か「対象の大学等」・かっこの中の条件
+MARK_NOTE = re.compile(r"※(\d*)18歳年度末以降は学生医療として実施しており、対象([はの])大学等に通う者に限る。(?:\((.+?)。?\))?")
 PREF_CODE = {name: code for code, name in PREFECTURES.items()}
 ZEN = str.maketrans("０１２３４５６７８９", "0123456789")
 # 表と地図で字が違う市町村（表 → 地図。令和7年度の表は「鯵ケ沢町」「飯館村」）
 NAME_FIXES = {"鯵ケ沢町": "鰺ヶ沢町", "飯館村": "飯舘村"}
 # 表に行のない地図の市町村（令和7年度の表には奈良県吉野町の行がない）は値なしにして理由を書く
 NOT_LISTED_NOTE = "調査の表にこの市町村の行がないため値なし"
-STUDENT_NOTE = "18歳の年度末より後は、大学などに通う人だけが対象（一定の所得制限あり）"
 
 
 def _age(s: str) -> tuple[float, str | None]:
@@ -43,6 +48,14 @@ def _age(s: str) -> tuple[float, str | None]:
     if m := re.fullmatch(r"(\d+)歳年度末", s):
         return float(m.group(1)), None
     raise ValueError(f"対象年齢が読めません: {s}")
+
+
+def _mark_notes(text: str) -> dict[str, str]:
+    """表の下の注記 → {※の番号（番号のない※は空文字）: 地域の注記に書く文}。"""
+    flat = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
+    return {m.group(1): f"18歳の年度末より後は、{'対象の' if m.group(2) == 'の' else ''}大学などに通う人だけが対象"
+                        + (f"（{m.group(3)}）" if m.group(3) else "")
+            for m in MARK_NOTE.finditer(flat)}
 
 
 def _period(text: str) -> str:
@@ -58,6 +71,10 @@ def read_table(path: Path) -> tuple[str, dict[tuple[str, str], dict]]:
     text = pdf_text(path)
     out: dict[tuple[str, str], dict] = {}
     seen: dict[tuple[str, str], list[str]] = {}
+    mark_notes = _mark_notes(text)
+    unread = [line.strip() for line in text.splitlines() if ROW_START.match(line) and not ROW.match(line)]
+    if unread:
+        raise ValueError(f"{path.name}: 読めない行が {len(unread)} 行あります: {unread[:20]}")
     for line in text.splitlines():
         m = ROW.match(line)
         if not m:
@@ -66,13 +83,15 @@ def read_table(path: Path) -> tuple[str, dict[tuple[str, str], dict]]:
         if pref is None:
             raise ValueError(f"{path.name}: 都道府県名が読めません: {line}")
         name = m.group(2)
-        (outpatient, out_note), (inpatient, in_note) = _age(m.group(3)), _age(m.group(4))
-        income = _pair("所得制限", m.group(5), m.group(6))
-        copay = _pair("一部自己負担", m.group(7), m.group(8))
+        (outpatient, out_note), (inpatient, in_note) = _age(m.group(4)), _age(m.group(5))
+        income = _pair("所得制限", m.group(6), m.group(7))
+        copay = _pair("一部自己負担", m.group(8), m.group(9))
         notes = [income, copay] + (["通院は" + out_note] if out_note else []) + (["入院は" + in_note] if in_note else [])
-        if "※" in name:
-            notes.append(STUDENT_NOTE)
-        name = name.replace("※", "")
+        if m.group(3):
+            mark = unicodedata.normalize("NFKC", m.group(3))[1:]
+            if mark not in mark_notes:
+                raise ValueError(f"{path.name}: {name} の「{m.group(3)}」の注記が読めません（読めた注記: {mark_notes}）")
+            notes.append(mark_notes[mark])
         key = (pref, NAME_FIXES.get(name, name))
         if key in out:
             if seen[key] == line.split():

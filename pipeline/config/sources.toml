@@ -3532,6 +3532,7 @@ provider = "国土交通省"
 url = "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L01-2026.html"
 download_url = "https://nlftp.mlit.go.jp/ksj/gml/data/L01/L01-26/L01-26_{pref}_GML.zip"
 files = ["L01-26_??.geojson"]
+refetch_since = "2026-12-01"   # 配布元が 2026-11-30 に同じ URL のままデータの誤りを直したので、それより前の取得分は使わない（#275）
 license = "クリエイティブ・コモンズ 表示 4.0 国際（国土数値情報 オープンデータ）"
 license_url = "https://nlftp.mlit.go.jp/ksj/other/agreement.html"
 attribution = "出典：国土交通省 国土数値情報（地価公示データ）"
@@ -5207,7 +5208,7 @@ kind = "tokyo_street_trees"
 period = "2026-04-01"
 title = "都道の街路樹（23区）"
 provider = "東京都建設局"
-url = "https://catalog.data.metro.tokyo.lg.jp/dataset/t000020d0000000031"
+url = "https://catalog.data.metro.tokyo.lg.jp/dataset/t000014d2000000029"
 download_url = "https://www.opendata.metro.tokyo.lg.jp/kensetsu/tokyo_gairoju.csv"
 files = ["tokyo_gairoju.csv"]
 encoding = "cp932"
@@ -5222,7 +5223,7 @@ kind = "tokyo_street_trees"
 period = "2026-04-01"
 title = "都道の街路樹（多摩）"
 provider = "東京都建設局"
-url = "https://catalog.data.metro.tokyo.lg.jp/dataset/t000020d0000000031"
+url = "https://catalog.data.metro.tokyo.lg.jp/dataset/t000014d2000000029"
 download_url = "https://www.opendata.metro.tokyo.lg.jp/kensetsu/tokyo_tama_gairoju.csv"
 files = ["tokyo_tama_gairoju.csv"]
 encoding = "utf-8-sig"
@@ -5513,17 +5514,16 @@ attribution = "出典：総務省「第51回衆議院議員総選挙・最高裁
 modification_note = "都道府県別の有権者数・投票者数から投票率を算出して作成"
 redistributable = true
 
-# 認可保育所の一覧（東京都福祉局「社会福祉施設等一覧」、令和8年5月1日時点）。東京都オープンデータカタログ
-# t000054d0000000405（CC BY）。xlsx のシート「認可保育所」を使う。形式は pipeline/tdm/ingest/tokyo_nurseries.py を参照。
-# 一覧は半年ごとに作り直されるので、最新の時点の1つだけを使う（前は令和7年10月1日時点の t000054d0000000374）。
-# 福祉局のサイトにある令和8年10月1日時点は、カタログに載ってから使う（2026-12-18 時点でカタログになし）。
+# 認可保育所の一覧（東京都福祉局「社会福祉施設等一覧」、令和8年10月1日時点）。東京都オープンデータカタログ
+# t000054d0000000408（CC BY、2026-12-25 登録）。xlsx のシート「認可保育所」を使う。形式は pipeline/tdm/ingest/tokyo_nurseries.py を参照。
+# 一覧は半年ごとに作り直されるので、最新の時点の1つだけを使う（前は令和8年5月1日時点の t000054d0000000405）。
 [tokyo_nurseries_2026]
 kind = "tokyo_nurseries"
-period = "2026-05-01"
-title = "社会福祉施設等一覧（令和8年5月1日時点） 認可保育所"
+period = "2026-10-01"
+title = "社会福祉施設等一覧（令和8年10月1日時点） 認可保育所"
 provider = "東京都福祉局"
-url = "https://catalog.data.metro.tokyo.lg.jp/dataset/t000054d0000000405"
-download_url = "https://www.fukushi.metro.tokyo.lg.jp/documents/d/fukushi/202605-2-1-xlsx"
+url = "https://catalog.data.metro.tokyo.lg.jp/dataset/t000054d0000000408"
+download_url = "https://www.fukushi.metro.tokyo.lg.jp/documents/d/fukushi/202610-2-1-xlsx"
 download_filename = "shisetsu_2026.xlsx"
 files = ["shisetsu_2026.xlsx"]
 license = "クリエイティブ・コモンズ 表示 4.0 国際（東京都オープンデータ利用規約）"
@@ -5552,6 +5552,7 @@ redistributable = true
 
 # 東京都以外の公立小中学校の学校ごとの児童・生徒数（#138）。学校ごとの数を CC BY・PDL1.0 で公開している道県・市だけ。
 # reader で表の読み方を選ぶ（pipeline/tdm/ingest/school_readers/）。学校の点は国土数値情報 学校データ（mlit_p29_2023）に付ける
+# 神奈川県の令和8年度は県のサイトにあるが、県のオープンデータカタログ（CC BY）には未掲載（2026-12-25 確認）。載ってから入れ替える（前年は2月に登録）
 [school_counts_kanagawa_2025]
 kind = "school_counts"
 reader = "kanagawa"
@@ -5845,24 +5846,24 @@ redistributable = true
 "junior_high.csv" = "https://opendata.pref.shizuoka.jp/dataset/12472/resource/103631/%E5%B8%82%E7%AB%8B%E4%B8%AD%E5%AD%A6%E6%A0%A1%EF%BC%9A%E7%94%9F%E5%BE%92%E5%8F%8A%E3%81%B3%E5%AD%A6%E7%B4%9A%E6%95%B0.csv"
 
 # PDF の表を pdftotext（poppler-utils）でテキストにして読む
-[school_counts_nagoya_2025]
+[school_counts_nagoya_2026]
 kind = "school_counts"
 reader = "nagoya"
-school_year = 2025
+school_year = 2026
 per_prefecture = true
 prefectures = ["23"]
-title = "教育調査統計 No.220（令和7年5月1日現在） 12 学校（園）別一覧"
+title = "教育調査統計 No.221（令和8年5月1日現在） 12 学校（園）別一覧"
 provider = "名古屋市教育委員会"
 url = "https://data.bodik.jp/dataset/231002_4401030000_03"
 files = ["*.pdf"]
 license = "クリエイティブ・コモンズ 表示 4.0 国際"
 license_url = "https://creativecommons.org/licenses/by/4.0/deed.ja"
-attribution = "出典：名古屋市教育委員会「教育調査統計」No.220"
+attribution = "出典：名古屋市教育委員会「教育調査統計」No.221"
 modification_note = "学校ごとの児童・生徒数を抜き出し、国土数値情報（学校データ）の学校の位置に対応させて作成"
 redistributable = true
 
-[school_counts_nagoya_2025.download_files]
-"kyouiku_toukei.pdf" = "https://data.bodik.jp/dataset/3b91ce26-4bde-4544-b031-baaf1a91e99a/resource/21e353dd-c161-4c50-8164-734d104e4d3a/download/220_kyouikutyousatoukei.pdf"
+[school_counts_nagoya_2026.download_files]
+"kyouiku_toukei.pdf" = "https://data.bodik.jp/dataset/3b91ce26-4bde-4544-b031-baaf1a91e99a/resource/47fcf64a-78a3-4192-8c89-3ec4c7d2ef16/download/221_kyouikutyousatoukei260929.pdf"
 
 [school_counts_kurume_2026]
 kind = "school_counts"
@@ -7110,6 +7111,22 @@ redistributable = true
 "n2.csv" = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040501272&fileKind=1"
 
 # 介護保険施設の定員（#209）。介護サービス施設・事業所調査 基本票 閲覧表 第1表（e-Stat の CSV、cp932）。形式は pipeline/tdm/ingest/mhlw_care.py
+[mhlw_care_2025]
+kind = "mhlw_care_facilities"
+period = "2025-10-01"
+title = "令和7年介護サービス施設・事業所調査 基本票 閲覧表 第1表 介護保険施設数－定員，市区町村、施設の種類別"
+provider = "厚生労働省"
+url = "https://www.e-stat.go.jp/stat-search/files?layout=dataset&stat_infid=000040544444&toukei=00450042&tstat=000001029805"
+download_url = "https://www.e-stat.go.jp/stat-search/file-download?fileKind=1&statInfId=000040544444"
+download_filename = "care_facilities_2025.csv"
+files = ["care_facilities_2025.csv"]
+cache = true
+license = "政府標準利用規約（第2.0版）"
+license_url = "https://www.e-stat.go.jp/terms-of-use"
+attribution = "出典：政府統計の総合窓口(e-Stat)（https://www.e-stat.go.jp/） 厚生労働省「介護サービス施設・事業所調査」"
+modification_note = "市区町村・都道府県の介護老人福祉施設・介護老人保健施設・介護医療院の定員を合計し、65歳以上の人口1,000人あたりの定員を算出して作成"
+redistributable = true
+
 [mhlw_care_2024]
 kind = "mhlw_care_facilities"
 period = "2024-10-01"
@@ -7203,6 +7220,22 @@ redistributable = true
 
 # 子どもの医療費の助成（#212）。こども家庭庁「こどもに係る医療費の助成についての調査」別紙3（PDF）。
 # 形式は pipeline/tdm/ingest/cfa_child_medical.py（pdftotext -layout で読む）
+[cfa_child_medical_2026]
+kind = "cfa_child_medical"
+period = "2026-04-01"
+title = "令和8年度 こどもに係る医療費の助成についての調査 別紙3 こども医療費に対する助成の実施状況（市区町村）"
+provider = "こども家庭庁"
+url = "https://www.cfa.go.jp/policies/boshihoken/kodomoiryouhityousa-r8/"
+download_url = "https://www.cfa.go.jp/assets/contents/node/basic_page/field_ref_resources/a0f946e5-6224-407b-9d6e-7a43fb7704ec/8cfd5fa6/20261221_policies_boshihoken_kodomoiryouhityousa-r8_03.pdf"
+download_filename = "child_medical_2026.pdf"
+files = ["child_medical_2026.pdf", "child_medical_2026.txt"]   # 見本（fixture）は .txt
+cache = true
+license = "公共データ利用規約（第1.0版）（PDL1.0）準拠（こども家庭庁コピーライトポリシー）"
+license_url = "https://www.cfa.go.jp/copyright-policy"
+attribution = "出典：こども家庭庁「こどもに係る医療費の助成についての調査」"
+modification_note = "PDF の表から市区町村ごとの医療費の助成の対象年齢・所得制限・一部自己負担を抜き出して作成"
+redistributable = true
+
 [cfa_child_medical_2025]
 kind = "cfa_child_medical"
 period = "2025-04-01"
@@ -7618,6 +7651,23 @@ attribution = "出典：政府統計の総合窓口(e-Stat)（https://www.e-stat
 modification_note = "都道府県別の農業産出額（計・米・野菜・果実・畜産）を抜き出して作成"
 redistributable = true
 
+# 令和7年は速報（2026-12-25 公表）。確報（2027年3月の予定）が出たら statInfId を差し替える。市町村別の令和7年はまだない
+[maff_agri_prefecture_2025]
+kind = "maff_agri_prefecture"
+year = 2025
+title = "生産農業所得統計 令和7年 都道府県別農業産出額及び生産農業所得 ア 実額（速報）"
+provider = "農林水産省"
+url = "https://www.e-stat.go.jp/stat-search/files?page=1&toukei=00500206&tstat=000001015617"
+download_url = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040530577&fileKind=0"
+download_filename = "e015-07-009.xlsx"
+files = ["e015-07-009.xlsx"]
+cache = true
+license = "政府標準利用規約（第2.0版）"
+license_url = "https://www.e-stat.go.jp/terms-of-use"
+attribution = "出典：政府統計の総合窓口(e-Stat)（https://www.e-stat.go.jp/） 農林水産省「生産農業所得統計」"
+modification_note = "都道府県別の農業産出額（計・米・野菜・果実・畜産）を抜き出して作成"
+redistributable = true
+
 # 経済構造実態調査（製造業事業所調査）「地域別」統計表データ（経済産業省、e-Stat の xlsx）の参考表（市区町村別）。
 # 形式は pipeline/tdm/ingest/meti_manufacturing.py を参照（2026-10-14 に GitHub Actions から取得して確認）。
 # 2023年の実績は、令和6年経済センサス‐基礎調査を反映して2026-07-29に再集計された【参考値】を使う（2024年と比べられる）。
@@ -7709,6 +7759,7 @@ provider = "国土交通省"
 url = "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L02-2026.html"
 download_url = "https://nlftp.mlit.go.jp/ksj/gml/data/L02/L02-26/L02-26_{pref}_GML.zip"
 files = ["L02-26_??.geojson"]
+refetch_since = "2026-12-01"   # 配布元が 2026-11-30 に同じ URL のままデータの誤りを直したので、それより前の取得分は使わない（#275）
 license = "クリエイティブ・コモンズ 表示 4.0 国際（国土数値情報 オープンデータ）"
 license_url = "https://nlftp.mlit.go.jp/ksj/other/agreement.html"
 attribution = "出典：国土交通省 国土数値情報（都道府県地価調査データ）"
@@ -7912,6 +7963,21 @@ redistributable = true
 
 # 港の船舶乗降人員（国土交通省「港湾統計（年報）」第2表 船舶乗降人員表、e-Stat の Excel 閲覧用）。
 # 甲種港湾（第2部）と乙種港湾（第3部）の2ファイル。e-Stat の利用規約は政府標準利用規約準拠（商用可）。
+[mlit_ports_2025]
+kind = "mlit_ports"
+year = 2025
+title = "港湾調査 港湾統計（年報）2025年 第2表 船舶乗降人員表（甲種港湾・乙種港湾）"
+provider = "国土交通省"
+url = "https://www.e-stat.go.jp/stat-search/database?tstat=000001018967"
+download_files = { "ports_2025_kou.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040558738&fileKind=4", "ports_2025_otsu.xlsx" = "https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040558764&fileKind=4" }
+files = ["ports_2025_kou.xlsx", "ports_2025_otsu.xlsx"]
+cache = true
+license = "政府統計の総合窓口（e-Stat）利用規約（政府標準利用規約準拠）"
+license_url = "https://www.e-stat.go.jp/terms-of-use"
+attribution = "出典：国土交通省「港湾調査」（e-Stat）"
+modification_note = "港ごとの船舶乗降人員（外国航路・国内航路）を抜き出して作成"
+redistributable = true
+
 [mlit_ports_2024]
 kind = "mlit_ports"
 year = 2024
@@ -8072,7 +8138,7 @@ modification_note = "港の位置を港湾統計の港に対応付けて作成"
 redistributable = true
 
 # 港の位置の続き。Wikidata で見つからなかった港を、国土地理院の地名検索（電子国土基本図の地名など）で「港名＋港」と引く
-# （2026-10-14 の取り込みで位置の分からなかった港）。同じ名前の地名がほかの都道府県にもあるので、
+# （2026-10-14 と 2026-12-25 の取り込みで位置の分からなかった港）。同じ名前の地名がほかの都道府県にもあるので、
 # 位置が港湾統計の都道府県の中にあるものだけを使う（取込処理で確かめる）。ファイル名は「都道府県コード_港名.json」。
 [gsi_port_names]
 kind = "gsi_ports"
@@ -8091,6 +8157,7 @@ redistributable = true
 [gsi_port_names.download_files]
   "02_休屋.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E4%BC%91%E5%B1%8B%E6%B8%AF"
   "02_子ノ口.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E5%AD%90%E3%83%8E%E5%8F%A3%E6%B8%AF"
+  "02_大湊.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E5%A4%A7%E6%B9%8A%E6%B8%AF"
   "04_金華山.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E9%87%91%E8%8F%AF%E5%B1%B1%E6%B8%AF"
   "07_湖南.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E6%B9%96%E5%8D%97%E6%B8%AF"
   "13_三池.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E4%B8%89%E6%B1%A0%E6%B8%AF"
@@ -8114,6 +8181,7 @@ redistributable = true
   "24_津松阪.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E6%B4%A5%E6%9D%BE%E9%98%AA%E6%B8%AF"
   "24_賢島.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E8%B3%A2%E5%B3%B6%E6%B8%AF"
   "24_長島.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E9%95%B7%E5%B3%B6%E6%B8%AF"
+  "24_三木里.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E4%B8%89%E6%9C%A8%E9%87%8C%E6%B8%AF"
   "25_竹生島.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E7%AB%B9%E7%94%9F%E5%B3%B6%E6%B8%AF"
   "27_泉州.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E6%B3%89%E5%B7%9E%E6%B8%AF"
   "28_淡路交流の翼.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E6%B7%A1%E8%B7%AF%E4%BA%A4%E6%B5%81%E3%81%AE%E7%BF%BC%E6%B8%AF"
@@ -8153,6 +8221,7 @@ redistributable = true
   "35_久賀.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E4%B9%85%E8%B3%80%E6%B8%AF"
   "35_室津.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E5%AE%A4%E6%B4%A5%E6%B8%AF"
   "35_柱島.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E6%9F%B1%E5%B3%B6%E6%B8%AF"
+  "35_小野田.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E5%B0%8F%E9%87%8E%E7%94%B0%E6%B8%AF"
   "36_亀浦.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E4%BA%80%E6%B5%A6%E6%B8%AF"
   "37_三本松.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E4%B8%89%E6%9C%AC%E6%9D%BE%E6%B8%AF"
   "37_佐柳.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E4%BD%90%E6%9F%B3%E6%B8%AF"
@@ -8220,6 +8289,8 @@ redistributable = true
   "42_面高.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E9%9D%A2%E9%AB%98%E6%B8%AF"
   "42_須川.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E9%A0%88%E5%B7%9D%E6%B8%AF"
   "42_高島.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E9%AB%98%E5%B3%B6%E6%B8%AF"
+  "42_榎津.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E6%A6%8E%E6%B4%A5%E6%B8%AF"
+  "42_調川.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E8%AA%BF%E5%B7%9D%E6%B8%AF"
   "43_上天草.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E4%B8%8A%E5%A4%A9%E8%8D%89%E6%B8%AF"
   "43_佐敷.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E4%BD%90%E6%95%B7%E6%B8%AF"
   "43_天草.json" = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=%E5%A4%A9%E8%8D%89%E6%B8%AF"
