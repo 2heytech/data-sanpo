@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { about, man, wardsOf } from "../src/lib/articleData";
+import { about, man, transportName, wardsOf } from "../src/lib/articleData";
 import { ARTICLES, articlesAsOf, formatDate, publishedArticles } from "../src/lib/articles";
 
 describe("寄り道の一覧", () => {
@@ -78,6 +78,22 @@ describe("寄り道の本文の決まり（設計変更記録 #236）", () => {
         expect(m[1], a.slug).not.toBe(a.slug);
       }
     }
+  });
+});
+
+describe("空港・港の名前（#276）", () => {
+  it("空港は「空港」を付け、よく知られた呼び名があれば添える", () => {
+    expect(transportName("airport", { name: "新千歳" })).toBe("新千歳空港");
+    expect(transportName("airport", { name: "東京国際" })).toBe("東京国際空港（羽田）");
+    expect(transportName("airport", { name: "大阪国際" })).toBe("大阪国際空港（伊丹）");
+    expect(transportName("airport", { name: "調布飛行場" })).toBe("調布飛行場");
+  });
+  it("港は「港」を付け、かっこの管理者は後ろに残す", () => {
+    expect(transportName("port", { name: "厳島" })).toBe("厳島港");
+    expect(transportName("port", { name: "桜島(鹿児島県管理)" })).toBe("桜島港（鹿児島県管理）");
+    // 空港の呼び名は港には使わない
+    expect(transportName("port", { name: "札幌" })).toBe("札幌港");
+    expect(transportName("port", null)).toBe("—");
   });
 });
 

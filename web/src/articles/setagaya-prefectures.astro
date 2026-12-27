@@ -1,0 +1,157 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import ArticleRanking from "../components/ArticleRanking.astro";
+import { about, check, cityTotal, man, ranking, raw, rows, value } from "../lib/articleData";
+import { formatNumber } from "../lib/format";
+
+const ID = "population_total";
+const AREA = "area";
+const DENSITY = "population_density";
+const DAY = "daytime_night_ratio";
+const P = "2025-10-01";
+const P20 = "2020-10-01";
+const P15 = "2015-10-01";
+const P10 = "2010-10-01";
+const SETAGAYA = "muni-13112";
+const OTA = "muni-13111";
+const NERIMA = "muni-13120";
+const EDOGAWA = "muni-13123";
+const ADACHI = "muni-13121";
+const SUGINAMI = "muni-13115";
+const ITABASHI = "muni-13119";
+const KOTO = "muni-13108";
+const TOTTORI = "pref-31";
+const SHIMANE = "pref-32";
+const TOYAMA = "pref-16";
+const WAKAYAMA = "pref-30";
+const KAGAWA = "pref-37";
+const AKITA = "pref-05";
+const SHIZUOKA = "pref-22";
+
+const num = (n: number) => formatNumber(n, 0);
+const prefs = (period: string) => rows(ID, period, "prefecture").filter((r) => r.value !== null);
+/** 人口がその数より少ない都道府県 */
+const fewer = (n: number | null, period = P) => prefs(period).filter((r) => n !== null && r.value! < n).map((r) => r.entity_id);
+const isPref = (ids: string[]) => ids.every((id) => !["pref-01", "pref-13", "pref-26", "pref-27"].includes(id));
+const pop = (id: string, period = P) => raw(ID, period, id);
+const sum = (list: (number | null)[]) => list.reduce<number>((s, v) => s + (v ?? Number.NaN), 0);
+
+// 書き出し: 世田谷区より人口が少ないのは10県（道府・都は入らない）。鳥取県の約1.8倍。2020年は8県で、香川県と秋田県が加わった
+const now = fewer(pop(SETAGAYA));
+const in20 = fewer(pop(SETAGAYA, P20), P20);
+const in15 = fewer(pop(SETAGAYA, P15), P15);
+// 2010年は熊本県の値がないので、ある県だけで数える（熊本県は2010年も180万人を超え、世田谷区より多い）
+const in10 = fewer(pop(SETAGAYA, P10), P10);
+check(now.length === 10 && isPref(now), "2025年に世田谷区より人口が少ないのが10県ではありません");
+check(in20.length === 8 && in15.length === 7 && in10.length === 7, "世田谷区より人口が少ない県が2020年8・2015年7・2010年7ではありません");
+check(now.filter((id) => !in20.includes(id)).sort().join() === [AKITA, KAGAWA].sort().join() && in20.every((id) => now.includes(id)), "2020年から加わったのが香川県と秋田県ではありません");
+check(in20.filter((id) => !in15.includes(id)).join() === WAKAYAMA, "2015年から2020年に加わったのが和歌山県ではありません");
+const tottoriTimes = (pop(SETAGAYA) ?? Number.NaN) / (pop(TOTTORI) ?? Number.NaN);
+check(Number.isNaN(tottoriTimes) || (tottoriTimes >= 1.75 && tottoriTimes < 1.85), "世田谷区の人口が鳥取県の約1.8倍ではありません");
+// 11番目は富山県
+check(ranking(ID, P, "prefecture", "low", 11)[10]?.entity_id === TOYAMA, "人口が少ない方から11番目が富山県ではありません");
+// 移り変わり: 2010年から2025年まで調査のたびに増えた
+const steps = [P10, P15, P20, P].map((p) => pop(SETAGAYA, p));
+check(steps.every((v, i) => i === 0 || v === null || steps[i - 1] === null || v > steps[i - 1]!), "世田谷区の人口が調査のたびに増えていません");
+const gain = (pop(SETAGAYA) ?? Number.NaN) - (pop(SETAGAYA, P10) ?? Number.NaN);
+// 23区の中で: 面積は大田区に次ぐ2位、人口密度は14位、昼間の人口は夜より少ない
+const wards = Array.from({ length: 23 }, (_, i) => `muni-${13101 + i}`);
+const wardRank = (id: string, period: string, target: string) => wards.filter((w) => (raw(id, period, w) ?? -1) > (raw(id, period, target) ?? Infinity)).length + 1;
+check(wardRank(AREA, P, SETAGAYA) === 2 && wardRank(AREA, P, OTA) === 1, "23区の面積の1・2位が大田区・世田谷区ではありません");
+check(wardRank(DENSITY, P, SETAGAYA) === 14, "世田谷区の人口密度が23区の14位ではありません");
+check((raw(DAY, P20, SETAGAYA) ?? 0) < 90, "世田谷区の昼夜間人口比率が90%未満ではありません");
+check(wards.every((w) => w === SETAGAYA || (pop(w) ?? Infinity) < (pop(SETAGAYA) ?? 0)), "世田谷区の人口が23区で1位ではありません");
+// 10県の面積の合計は、世田谷区の約875倍
+const areaTimes = sum(now.map((id) => raw(AREA, P, id))) / (raw(AREA, P, SETAGAYA) ?? Number.NaN);
+check(Number.isNaN(areaTimes) || (areaTimes >= 850 && areaTimes < 900), "10県の面積の合計が世田谷区の約880倍ではありません");
+// ほかの区: 鳥取県より人口が多い区は8つ。練馬区・大田区は5県、江戸川区・足立区は4県、杉並区・板橋区・江東区は鳥取県だけ
+const moreThanTottori = wards.filter((w) => (pop(w) ?? 0) > (pop(TOTTORI) ?? Infinity));
+check(moreThanTottori.slice().sort().join() === [SETAGAYA, NERIMA, OTA, EDOGAWA, ADACHI, SUGINAMI, ITABASHI, KOTO].sort().join(), "鳥取県より人口が多い区が8つではありません");
+check([NERIMA, OTA].every((w) => fewer(pop(w)).length === 5) && [EDOGAWA, ADACHI].every((w) => fewer(pop(w)).length === 4), "練馬区・大田区が5県、江戸川区・足立区が4県より多い、ではありません");
+check([SUGINAMI, ITABASHI, KOTO].every((w) => fewer(pop(w)).join() === TOTTORI), "杉並区・板橋区・江東区より人口が少ない県が鳥取県だけではありません");
+// 政令指定都市: 区を合わせた市の人口。横浜市は10番目に多い静岡県より多く、38府県を上回る
+const yokohama = cityTotal(ID, P, "横浜市");
+const osaka = cityTotal(ID, P, "大阪市");
+const nagoya = cityTotal(ID, P, "名古屋市");
+const belowYokohama = fewer(yokohama);
+check(belowYokohama.length === 38 && !belowYokohama.includes("pref-01") && !belowYokohama.includes("pref-13"), "横浜市より人口が少ないのが38府県ではありません");
+check(ranking(ID, P, "prefecture", "high", 10)[9]?.entity_id === SHIZUOKA && belowYokohama.includes(SHIZUOKA), "人口が10番目に多い静岡県が横浜市より少なくありません");
+check(fewer(osaka).length === 37 && fewer(nagoya).length === 34, "大阪市が37、名古屋市が34の府県を上回る、ではありません");
+---
+<Article slug="setagaya-prefectures">
+  <p>
+    東京都世田谷区より人口が少ない県は、{num(now.length)}あります（2025年国勢調査）。
+    世田谷区の人口は{man(pop(SETAGAYA))}人で、都道府県でいちばん少ない鳥取県（{man(pop(TOTTORI))}人）の約1.8倍です。
+    2020年の国勢調査では8県で、5年の間に香川県と秋田県が加わりました。
+  </p>
+  <p>
+    国勢調査は、5年に1度、10月1日に日本に住んでいるすべての人を数える調査です。
+    区と県は、広さも役割も違います。ここでは、人口の大きさを実感するために並べてみます。
+  </p>
+  <ArticleRanking id={ID} period={P} level="prefecture" order="low" n={12} expect={[...now, TOYAMA]} caption="人口が少ない都道府県（2025年）" />
+  <p>
+    11番目の富山県は{man(pop(TOYAMA))}人で、世田谷区より{about((pop(TOYAMA) ?? Number.NaN) - (pop(SETAGAYA) ?? Number.NaN))}人多くなっています。
+  </p>
+
+  <h2>7県から10県へ、15年の移り変わり</h2>
+  <p>
+    2010年の世田谷区の人口は{man(pop(SETAGAYA, P10))}人で、これより少ないのは7県でした。
+    2015年も7県のままで、2020年に和歌山県が、2025年に香川県と秋田県が加わっています。
+    世田谷区は国勢調査のたびに人口が増えて、15年で{about(gain)}人多くなりました。
+    <ArticleLink slug="population-change-2025">都道府県ごとの人口の増減</ArticleLink>
+  </p>
+
+  <h2>23区で2番目に広い、住む人のまち</h2>
+  <p>
+    世田谷区の面積は{value(AREA, P, SETAGAYA)}で、23区では大田区に次ぐ2位です。
+    一方、1km²あたりの人口は23区の中で{num(wardRank(DENSITY, P, SETAGAYA))}位と、中ほどです。
+    昼間の人口は夜の人口の{value(DAY, P20, SETAGAYA)}（2020年）で、昼は区の外へ出る人が多い、住む人のまちです。
+    混み具合よりも、住むまちが広く続いていることが、人口の多さにつながっていると考えられます。
+    <ArticleLink slug="daytime-population">昼の人口が多いまち</ArticleLink>
+  </p>
+  <p>
+    10県の面積を合わせると、世田谷区の約{num(Math.round(areaTimes / 10) * 10)}倍になります。
+    同じくらいの人数でも、暮らしている広さは大きく違います。
+  </p>
+
+  <h2>鳥取県より人口が多い区は8つ</h2>
+  <p>
+    23区には、世田谷区のほかにも人口の多い区があります。
+    練馬区と大田区は5つの県を、江戸川区と足立区は4つの県を上回りました。
+    杉並区・板橋区・江東区も鳥取県より多く、合わせて8つの区が、少なくとも1つの県より人口の多い区です。
+  </p>
+  <ArticleRanking id={ID} period={P} n={10} expect={[SETAGAYA, NERIMA, OTA, EDOGAWA, ADACHI, SUGINAMI, ITABASHI]} caption="人口が多い市区町村（2025年、政令指定都市は区ごと）" />
+
+  <h2>横浜市は38の府県より多い</h2>
+  <p>
+    政令指定都市を、区を合わせた市の全体で見ると、横浜市は{about(yokohama)}人です。
+    都道府県で10番目に多い静岡県（{about(pop(SHIZUOKA))}人）を上回り、38の府県より人口が多い市になります。
+    大阪市（{about(osaka)}人）は37、名古屋市（{about(nagoya)}人）は34の府県より多くなっています。
+  </p>
+
+  <h2>1つの区に、10の県より多い人が住む</h2>
+  <p>
+    世田谷区より人口が少ない県は10で、15年前の7から増えました。
+    大きな都市に人が集まっていることが、区と県を並べるとよく分かります。
+  </p>
+  <p>
+    地図では、全国の市区町村と都道府県の人口を、2010年から5年ごとに見られます。自分のまちと同じくらいの県も探してみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?i=${ID}&p=${P}&a=${SETAGAYA}&l=municipality`}>市区町村の人口を地図で見る</a>
+    <a class="button secondary" href={`/map/?i=${ID}&p=${P}&a=${TOTTORI}&l=prefecture`}>都道府県の人口を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>2010・2015・2020・2025年の国勢調査の、10月1日の人口です。住民票の数（住民基本台帳の人口）とは違います。</li>
+    <li>「府県」には、大阪府と京都府を含みます。北海道と東京都は、ここで挙げたどの市・区よりも人口が多くなっています。</li>
+    <li>昼夜間人口比率は、このサイトにある最新の2020年の国勢調査の値です。</li>
+    <li>サイトの地図と順位では、政令指定都市を区ごとに分けています。市の全体の人口は、区の人口を足して計算しました。</li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>
