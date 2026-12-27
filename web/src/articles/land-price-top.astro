@@ -1,0 +1,149 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleLandTops from "../components/ArticleLandTops.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import { check, cityTotal, isCapital, landAboveCapital, landPoint, landTops, landValue, man, raw } from "../lib/articleData";
+import { loadAreas } from "../lib/data";
+import { formatNumber } from "../lib/format";
+
+const P = "2026-01-01";
+const POP = "population_total";
+const P25 = "2025-10-01";
+const P20 = "2020-10-01";
+// 本文で挙げる標準地（ID と標準地の番号）
+const TAKASAKI = landPoint("land-10202-005-001", "高崎5-1");
+const YOKKAICHI = landPoint("land-24202-005-001", "四日市5-1");
+const TSUKUBA = landPoint("land-08220-005-003", "つくば5-3");
+const KORIYAMA = landPoint("land-07203-005-011", "郡山5-11");
+const ISE = landPoint("land-24203-005-003", "伊勢5-3");
+const KUSATSU = landPoint("land-25206-005-001", "草津5-1");
+const SHIMONOSEKI = landPoint("land-35201-005-001", "下関5-1");
+const MORIYA = landPoint("land-08224-005-004", "守谷5-4");
+const FUNABASHI = landPoint("land-12204-005-001", "船橋5-1");
+const CHIBA = landPoint("land-12101-005-001", "千葉中央5-1");
+const GINZA = landPoint("land-13102-005-022", "中央5-22");
+const SOEMONCHO = landPoint("land-27128-005-002", "大阪中央5-2");
+const KUMAMOTO = landPoint("land-43101-005-014", "熊本中央5-14");
+const KAGOSHIMA = landPoint("land-46201-005-016", "鹿児島5-16");
+const NINE = [TAKASAKI, YOKKAICHI, TSUKUBA, KORIYAMA, ISE, KUSATSU, SHIMONOSEKI, MORIYA, FUNABASHI];
+const EIGHT = NINE.filter((p) => p !== ISE);
+
+const num = (n: number) => formatNumber(n, 0);
+const yen = (v: number | null) => `${man(v)}円`;
+const times = (r: number | undefined) => (r === undefined ? "—" : `約${formatNumber(Math.round(r * 10) / 10, 1)}倍`);
+const above = landAboveCapital(P);
+const tops = landTops(P);
+const rowOf = (p: typeof ISE) => above.find((r) => r.point.id === p?.id);
+const topOf = (p: typeof ISE) => tops.find((r) => r.points.some((x) => x.id === p?.id));
+
+// 書き出し: 県庁所在地のどの地点より高い地点のあるまちは9つ。倍率の1位は高崎市
+check(above.length === 9 && NINE.every((p) => rowOf(p)), "県庁所在地より地価の高い地点のあるまちが、本文の9つではありません");
+check(above[0]?.point.id === TAKASAKI?.id, "倍率の1位が高崎市ではありません");
+// 「8つは最高地点が駅から300m以内」「伊勢市の地点は五十鈴川駅から2.5km」
+check(EIGHT.every((p) => p?.station && (p.station_distance_m ?? Infinity) <= 300), "伊勢市のほかの8つの地点が駅から300m以内ではありません");
+check(ISE?.station === "五十鈴川" && ISE.station_distance_m === 2500, "伊勢市の地点が五十鈴川駅から2.5kmではありません");
+// 「都道府県の最高地点が県庁所在地の外にあるのは7県」（守谷市・伊勢市は、同じ県につくば市・四日市市がある）
+const outside = tops.filter((r) => !r.inCapital);
+const SEVEN = NINE.filter((p) => p !== MORIYA && p !== ISE);
+check(outside.length === 7 && SEVEN.every((p) => topOf(p) && !topOf(p)?.inCapital), "都道府県の最高地点が県庁所在地の外にあるのが、本文の7県ではありません");
+// 人口: 郡山・つくば・高崎・四日市・下関の5市は県庁所在地より多い。船橋・草津・守谷・伊勢は少ない。つくば市は2020年は水戸市より少ない
+const munis = loadAreas().municipalities;
+const pop = (id: string, period = P25) => raw(POP, period, `muni-${id}`) ?? Number.NaN;
+const chibaCity = cityTotal(POP, P25, "千葉市") ?? Number.NaN;
+const known = (...v: number[]) => v.every((x) => !Number.isNaN(x));
+const pairs: [string, string][] = [["07203", "07201"], ["08220", "08201"], ["10202", "10201"], ["24202", "24201"], ["35201", "35203"]];
+check(pairs.every(([a, b]) => pop(a) > pop(b)), "郡山・つくば・高崎・四日市・下関の5市の人口が県庁所在地より多くありません");
+check(pop("12204") < chibaCity && pop("25206") < pop("25201") && pop("08224") < pop("08201") && pop("24203") < pop("24201"),
+  "船橋・草津・守谷・伊勢の人口が県庁所在地より少なくありません");
+check(known(pop("08220", P20), pop("08201", P20)) && pop("08220", P20) < pop("08201", P20), "2020年のつくば市の人口が水戸市より少なくありません");
+// 千葉県: 同じ2つの地点で比べると、2021〜2023年は千葉市、2024年からは船橋市のほうが高い。2026年の差は約1%
+const chibaGap = (year: number) => (landValue(FUNABASHI, `${year}-01-01`) ?? Number.NaN) - (landValue(CHIBA, `${year}-01-01`) ?? Number.NaN);
+check([2021, 2022, 2023].every((y) => chibaGap(y) < 0) && [2024, 2025, 2026].every((y) => chibaGap(y) > 0), "船橋市と千葉市の地点が2024年に入れ替わっていません");
+check(rowOf(FUNABASHI) !== undefined && rowOf(FUNABASHI)!.ratio < 1.015 && rowOf(FUNABASHI)!.capital === landValue(CHIBA, P), "船橋市と千葉市の最高地点の差が約1%ではありません");
+// 都道府県の最高地点: 1位は銀座、2位は大阪の宗右衛門町。すべて商業地。36都道府県は最寄り駅から300m以内
+check(tops[0]?.points[0].id === GINZA?.id && tops[1]?.points[0].id === SOEMONCHO?.id, "都道府県の最高地点の1・2位が銀座・宗右衛門町ではありません");
+check(tops.every((r) => r.points.every((p) => p.use === "005")), "都道府県の最高地点がすべて商業地ではありません");
+const near = tops.filter((r) => r.points.some((p) => p.station && (p.station_distance_m ?? Infinity) <= 300)).length;
+check(near === 36, "最高地点が駅から300m以内の都道府県が36ではありません");
+check([KUMAMOTO, KAGOSHIMA].every((p) => topOf(p)?.inCapital && (p?.station_distance_m ?? 0) > 1500), "熊本県・鹿児島県の最高地点が、駅から1.5kmを超える下通・天文館の地点ではありません");
+check(munis.filter((m) => isCapital(m) && m.prefecture === "13").length === 23, "東京都の区が23ではありません");
+const ginzaTimes = (landValue(GINZA, P) ?? Number.NaN) / (landValue(SOEMONCHO, P) ?? Number.NaN);
+---
+<Article slug="land-price-top">
+  <p>
+    県庁所在地のどの地点よりも地価が高い地点のあるまちは、全国に{num(above.length)}つあります（2026年の地価公示）。
+    差がいちばん大きいのは群馬県高崎市で、高崎駅の近くの地点は1㎡あたり{yen(landValue(TAKASAKI, P))}と、前橋市で最も高い地点の{times(rowOf(TAKASAKI)?.ratio)}です。
+  </p>
+  <p>
+    地価公示は、国土交通省が毎年1月1日時点の土地の価格を判定して公表するものです。
+    ここでは、県庁所在地で最も高い地点と、同じ県のほかのまちで最も高い地点を比べました。
+  </p>
+  <ArticleLandTops list="above-capital" period={P} expect={NINE} caption="県庁所在地より地価が高いまち（2026年の地価公示、最も高い地点どうし）" />
+
+  <h2>8つは駅の近く、伊勢市はおはらい町</h2>
+  <p>
+    9つのうち8つは、最も高い地点が駅から300m以内にあります。
+    国土交通省の資料では、高崎駅前の需要は依然として旺盛で、近鉄四日市駅の周辺でもマンションやホテルなどの用地の需要があるとされています。
+    県庁とは別のまちの駅前に、人や店の集まる中心があることが、地価にも表れていると考えられます。
+  </p>
+  <p>
+    伊勢市の地点だけは、最寄りの五十鈴川駅から2.5km離れています。伊勢神宮の内宮の門前にある、おはらい町の地点です。
+    1㎡あたり{yen(landValue(ISE, P))}で、津市で最も高い津駅の近くの地点の{times(rowOf(ISE)?.ratio)}です。
+    参拝に訪れる人の多さが、駅前とは違う場所の地価を支えていると思われます。
+  </p>
+
+  <h2>人口も県庁所在地より多いまちが5つ</h2>
+  <p>
+    高崎市・四日市市・つくば市・郡山市・下関市は、人口も県庁所在地より多いまちです（2025年国勢調査）。
+    つくば市は、2020年の国勢調査では水戸市より人口が少なく、この5年の間に上回りました。
+    一方、船橋市・草津市・守谷市・伊勢市の人口は、県庁所在地より少なくなっています。
+    <ArticleLink slug="population-change-2025">2025年国勢調査で見る人口の増減</ArticleLink>
+  </p>
+
+  <h2>船橋市と千葉市は、ほぼ同じ価格</h2>
+  <p>
+    千葉県で最も高いのは船橋駅の近くの地点（1㎡あたり{yen(landValue(FUNABASHI, P))}）で、2位の千葉駅の近くの地点（{yen(landValue(CHIBA, P))}）との差は約1%です。
+    同じ2つの地点を比べると、2021年から2023年までは千葉市の地点のほうが高く、2024年に入れ替わりました。
+  </p>
+
+  <h2>都道府県の最高地点、1位は東京の銀座</h2>
+  <p>
+    都道府県ごとに最も高い地点を並べると、1位は東京都中央区の銀座4丁目で、1㎡あたり{yen(landValue(GINZA, P))}です。
+    2位の大阪市中央区の宗右衛門町の{times(Number.isNaN(ginzaTimes) ? undefined : ginzaTimes)}になります。
+  </p>
+  <ArticleLandTops list="prefectures" period={P} to={10} expect={[GINZA, SOEMONCHO]} caption="都道府県の最高地点（2026年の地価公示、1〜10位）" />
+  <details class="ranking-more">
+    <summary>11位から47位の都道府県も見る</summary>
+    <ArticleLandTops list="prefectures" period={P} from={11} expect={[...SEVEN, KUMAMOTO, KAGOSHIMA]} caption="都道府県の最高地点（2026年の地価公示、11〜47位）" />
+  </details>
+  <p>
+    47都道府県の最高地点は、どれも商業地です。{num(near)}の都道府県では、最寄りの駅から300m以内にあります。
+    駅から離れた繁華街が最も高い県もあり、熊本県は熊本市の下通、鹿児島県は鹿児島市の天文館の地点です。
+    <ArticleLink slug="land-price-rise">5年で地価が3倍になったまち</ArticleLink>
+  </p>
+
+  <h2>40の都道府県では県庁所在地、7県では別のまち</h2>
+  <p>
+    都道府県で最も地価の高い地点は、{num(tops.length - outside.length)}の都道府県では県庁所在地に、{num(outside.length)}県では別のまちにありました。
+    地価の高い場所をたどると、県庁のあるまちとは別の、人の集まる中心が見えてきます。
+  </p>
+  <p>
+    地図で地価公示の地点を選ぶと、1983年からの価格の移り変わりを見られます。自分の県で最も高い地点も探してみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?lp=${TAKASAKI?.id ?? ""}`}>高崎駅の近くの地点を地図で見る</a>
+    <a class="button secondary" href={`/map/?lp=${ISE?.id ?? ""}`}>おはらい町の地点を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>地価公示は、国が選んだ標準地の価格です。選ばれていない場所に、もっと高い土地があることもあります。</li>
+    <li>東京都は、国土交通省の「都道府県庁所在地の商業地『最高』価格」と同じように、23区をまとめて県庁所在地と見ています。</li>
+    <li>高知県は、同じ価格の地点が2つあります。</li>
+    <li>都道府県地価調査（7月1日の価格）の地点は含みません。</li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

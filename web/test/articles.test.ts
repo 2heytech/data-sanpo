@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { about, man, transportName, wardsOf } from "../src/lib/articleData";
+import { about, capitalName, isCapital, man, transportName, wardsOf } from "../src/lib/articleData";
 import { ARTICLES, articlesAsOf, formatDate, publishedArticles } from "../src/lib/articles";
 
 describe("寄り道の一覧", () => {
@@ -94,6 +94,25 @@ describe("空港・港の名前（#276）", () => {
     // 空港の呼び名は港には使わない
     expect(transportName("port", { name: "札幌" })).toBe("札幌港");
     expect(transportName("port", null)).toBe("—");
+  });
+});
+
+describe("都道府県庁のある市（#277）", () => {
+  const m = (id: string, name: string, region: string | null = null) => ({ id, name, prefecture: id.slice(5, 7), region });
+  it("政令指定都市は区も、東京都は23区をまとめて数える", () => {
+    expect(isCapital(m("muni-10201", "前橋市"))).toBe(true);
+    expect(isCapital(m("muni-10202", "高崎市"))).toBe(false);
+    expect(isCapital(m("muni-12101", "千葉市中央区", "千葉市"))).toBe(true);
+    expect(isCapital(m("muni-13102", "中央区", "区部"))).toBe(true);
+    expect(isCapital(m("muni-13201", "八王子市", "多摩"))).toBe(false);
+    // 名前が同じ市がほかの県にあっても、その県の県庁所在地だけを数える
+    expect(isCapital(m("muni-34202", "山口市"))).toBe(false);
+  });
+  it("47都道府県すべてに名前がある", () => {
+    const names = Array.from({ length: 47 }, (_, i) => capitalName(String(i + 1).padStart(2, "0")));
+    expect(names.every((n) => /(市|区)$/.test(n))).toBe(true);
+    expect(new Set(names).size).toBe(47);
+    expect(capitalName("13")).toBe("東京23区");
   });
 });
 
