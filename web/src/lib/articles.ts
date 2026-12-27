@@ -39,6 +39,25 @@ export interface Article {
 
 export const ARTICLES: Article[] = [
   {
+    slug: "setagaya-prefectures",
+    title: "世田谷区より人口が少ない県はいくつ？：2025年国勢調査の人口ランキング",
+    description: "2025年国勢調査で、世田谷区の人口は95万4,737人。これより人口が少ない県の数を、2010年からの移り変わりと一緒に数えます。県より人口の多いほかの区や、38の府県を上回る横浜市も見ます。",
+    published: "2027-01-06",
+    theme: "population",
+    indicators: ["population_total"],
+    mapHref: "/map/?i=population_total&p=2025-10-01&a=muni-13112&l=municipality",
+  },
+  {
+    slug: "airport-passengers",
+    title: "羽田の次に人が乗り降りする空港はどこ？：空港の乗降客数ランキング",
+    description: "国土交通省の2025年の表で、飛行機に乗った人と降りた人の数を空港ごとに比べます。国内線だけ・国際線だけの順位、20位以内に入る石垣・宮古の島の空港、2019年より増えた空港も見ます。",
+    published: "2027-01-04",
+    theme: "travel",
+    // 空港の乗降客数は地図に重ねる空港の点で、色分けの指標ではないので、記事の地図の画像はない。「データを地図で見る」は羽田空港を選んだ地図
+    indicators: [],
+    mapHref: "/map/?ap=airport-681ee300",
+  },
+  {
     slug: "january-sunshine",
     title: "1月に最も日が照るまちはどこ？：1月の日照時間の平年値ランキング",
     description: "気象庁の平年値で、1月の日照時間を観測所ごとに比べます。1位は群馬県の桐生で223時間、上位13のうち12は関東地方です。冬の関東が晴れる理由、都道府県庁のある市、最も短い酸ケ湯も見ます。",
