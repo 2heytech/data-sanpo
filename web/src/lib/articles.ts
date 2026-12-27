@@ -39,6 +39,15 @@ export interface Article {
 
 export const ARTICLES: Article[] = [
   {
+    slug: "land-price-top",
+    title: "県庁所在地より地価が高いまちはどこ？：都道府県の地価の最高地点",
+    description: "2026年の地価公示で、県庁所在地のどの地点よりも地価が高い地点のある9つのまちを紹介します。群馬県高崎市や三重県伊勢市のおはらい町のほか、47都道府県の最高地点も一覧で見られます。",
+    published: "2027-01-08",
+    theme: "money",
+    indicators: ["land_price_commercial", "population_total"],
+    mapHref: "/map/?lp=land-10202-005-001",
+  },
+  {
     slug: "setagaya-prefectures",
     title: "世田谷区より人口が少ない県はいくつ？：2025年国勢調査の人口ランキング",
     description: "2025年国勢調査で、世田谷区の人口は95万4,737人。これより人口が少ない県の数を、2010年からの移り変わりと一緒に数えます。県より人口の多いほかの区や、38の府県を上回る横浜市も見ます。",

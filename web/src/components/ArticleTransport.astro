@@ -83,6 +83,7 @@ const people = (v: number | null) => (v === null ? "—" : formatNumber(v, 0));
 <style>
   .transport-meta { display: block; font-size: 0.8rem; }
   .piece { display: inline-block; }
+  a .piece { text-decoration: inherit; }
   table.ranking.transport .col-rank { width: 4.5em; }
   table.ranking.transport .col-value { width: 9em; }
   @media (max-width: 640px) {

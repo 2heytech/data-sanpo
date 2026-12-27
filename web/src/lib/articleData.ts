@@ -617,3 +617,85 @@ export function landChangeRanking(use: string, from: string, to: string, n: numb
   if (missing.length) fail(`地価公示の上昇率の上位${n}に ${missing.map((e) => e?.name ?? "（見つからない地点）").join("・")} が入っていません`);
   return top;
 }
+
+// 都道府県庁のある市。東京都は、国土交通省の「都道府県庁所在地の商業地『最高』価格」と同じく23区をまとめて1つと見る
+const CAPITAL_CITY: Record<string, string> = {
+  "01": "札幌市", "02": "青森市", "03": "盛岡市", "04": "仙台市", "05": "秋田市", "06": "山形市", "07": "福島市", "08": "水戸市",
+  "09": "宇都宮市", "10": "前橋市", "11": "さいたま市", "12": "千葉市", "14": "横浜市", "15": "新潟市", "16": "富山市", "17": "金沢市",
+  "18": "福井市", "19": "甲府市", "20": "長野市", "21": "岐阜市", "22": "静岡市", "23": "名古屋市", "24": "津市", "25": "大津市",
+  "26": "京都市", "27": "大阪市", "28": "神戸市", "29": "奈良市", "30": "和歌山市", "31": "鳥取市", "32": "松江市", "33": "岡山市",
+  "34": "広島市", "35": "山口市", "36": "徳島市", "37": "高松市", "38": "松山市", "39": "高知市", "40": "福岡市", "41": "佐賀市",
+  "42": "長崎市", "43": "熊本市", "44": "大分市", "45": "宮崎市", "46": "鹿児島市", "47": "那覇市",
+};
+
+/** 都道府県庁のある市の名前（東京都は「東京23区」） */
+export function capitalName(prefecture: string): string {
+  return prefecture === "13" ? "東京23区" : CAPITAL_CITY[prefecture] ?? "—";
+}
+
+/** 都道府県庁のある市（政令指定都市は区も、東京都は23区）か */
+export function isCapital(m: { id: string; name: string; prefecture: string; region?: string | null }): boolean {
+  if (m.prefecture === "13") return m.name.endsWith("区");
+  return m.name === CAPITAL_CITY[m.prefecture] || m.region === CAPITAL_CITY[m.prefecture];
+}
+
+export interface LandTopRow {
+  /** 都道府県のコード */
+  prefecture: string;
+  rank: number;
+  value: number;
+  /** いちばん高い標準地（同じ価格なら全部） */
+  points: LandPoint[];
+  /** 都道府県庁のある市の中にあるか */
+  inCapital: boolean;
+}
+
+/** 都道府県ごとに、その年の地価公示の価格がいちばん高い標準地（用途を問わない）を、価格の高い順に並べる */
+export function landTops(period: string): LandTopRow[] {
+  const munis = new Map(loadAreas().municipalities.map((m) => [m.id, m]));
+  const best = new Map<string, { value: number; points: LandPoint[] }>();
+  for (const p of landPoints()) {
+    const code = munis.get(p.municipality_id)?.prefecture;
+    const v = landValue(p, period);
+    if (!code || v === null) continue;
+    const b = best.get(code);
+    if (!b || v > b.value) best.set(code, { value: v, points: [p] });
+    else if (v === b.value) b.points.push(p);
+  }
+  if (best.size !== 47) fail(`地価公示の ${period} に、価格のある都道府県が47ありません（${best.size}）`);
+  const list = [...best].map(([prefecture, b]) => ({ prefecture, ...b, inCapital: b.points.some((p) => isCapital(munis.get(p.municipality_id)!)) }))
+    .sort((a, b) => b.value - a.value || a.prefecture.localeCompare(b.prefecture));
+  return list.map((r) => ({ ...r, rank: list.findIndex((x) => x.value === r.value) + 1 }));
+}
+
+export interface LandAboveCapitalRow {
+  point: LandPoint;
+  value: number;
+  prefecture: string;
+  /** 都道府県庁のある市でいちばん高い標準地の価格 */
+  capital: number;
+  /** value ÷ capital */
+  ratio: number;
+}
+
+/**
+ * 都道府県庁のある市のどの標準地よりも価格の高い標準地がある市区町村ごとに、いちばん高い標準地を1つずつ、倍率の大きい順に並べる
+ */
+export function landAboveCapital(period: string): LandAboveCapitalRow[] {
+  const munis = new Map(loadAreas().municipalities.map((m) => [m.id, m]));
+  const priced = landPoints().flatMap((point) => {
+    const m = munis.get(point.municipality_id);
+    const v = landValue(point, period);
+    return m && v !== null ? [{ point, m, v }] : [];
+  });
+  const capital = new Map<string, number>();
+  for (const { m, v } of priced) if (isCapital(m)) capital.set(m.prefecture, Math.max(v, capital.get(m.prefecture) ?? 0));
+  if (capital.size !== 47) fail(`地価公示の ${period} に、都道府県庁のある市の価格が47ありません（${capital.size}）`);
+  const best = new Map<string, LandAboveCapitalRow>();
+  for (const { point, m, v } of priced) {
+    const c = capital.get(m.prefecture);
+    if (c === undefined || v <= c || v <= (best.get(m.id)?.value ?? 0)) continue;
+    best.set(m.id, { point, value: v, prefecture: m.prefecture, capital: c, ratio: v / c });
+  }
+  return [...best.values()].sort((a, b) => b.ratio - a.ratio || a.point.id.localeCompare(b.point.id));
+}
