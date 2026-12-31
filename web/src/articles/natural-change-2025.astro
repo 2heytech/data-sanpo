@@ -2,7 +2,7 @@
 import Article from "../layouts/Article.astro";
 import ArticleLink from "../components/ArticleLink.astro";
 import ArticleRanking from "../components/ArticleRanking.astro";
-import { about, check, count, nationalRaw, rankNumber, ranking, raw, rows, value } from "../lib/articleData";
+import { about, check, cityWards, count, nationalRaw, rankNumber, ranking, raw, rows, value } from "../lib/articleData";
 import { formatNumber } from "../lib/format";
 
 const ID = "juki_natural_change";
@@ -65,7 +65,8 @@ check(rankNumber(ID, P, CHIYODA) === 11, "千代田区が11位ではありませ
 const plusIds = rows(ID, P, "municipality").filter((r) => (r.value ?? 0) > 0).map((r) => r.entity_id);
 const wards23 = plusIds.filter((id) => id >= "muni-13101" && id <= "muni-13123");
 check(wards23.sort().join() === [CHIYODA, CHUO, MINATO].join(), "東京23区で自然増なのが千代田区・中央区・港区だけではありません");
-check(plusIds.filter((id) => id.startsWith("muni-271")).length === 5, "自然増の大阪市の区が5つではありません");
+const osakaWards = cityWards("大阪市", 24);
+check(plusIds.filter((id) => osakaWards.has(id)).length === 5, "自然増の大阪市の区が5つではありません");
 
 // 都心の区: 65歳以上の割合は大阪市中央区が全国で最も低く、東京都中央区は全国のおよそ半分。合計特殊出生率は東京都中央区のほかは全国の真ん中より低い
 ranking(AGED, PA, "municipality", "low", 1, [OSAKA_CHUO]);

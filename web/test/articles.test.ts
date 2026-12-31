@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { about, man } from "../src/lib/articleData";
+import { about, man, wardsOf } from "../src/lib/articleData";
 import { ARTICLES, articlesAsOf, formatDate, publishedArticles } from "../src/lib/articles";
 
 describe("寄り道の一覧", () => {
@@ -77,6 +77,26 @@ describe("寄り道の本文の決まり（設計変更記録 #236）", () => {
         expect(slugs.has(m[1]), `${a.slug} → ${m[1]}`).toBe(true);
         expect(m[1], a.slug).not.toBe(a.slug);
       }
+    }
+  });
+});
+
+describe("寄り道で政令指定都市の区を選ぶ", () => {
+  it("市の名前で選ぶので、番号の頭が同じ堺市の区は大阪市に混ざらない", () => {
+    const list = [
+      { id: "muni-27128", name: "大阪市中央区", region: "大阪市" },
+      { id: "muni-27141", name: "堺市堺区", region: "堺市" },
+      { id: "muni-27201", name: "岸和田市", region: null },
+    ];
+    expect(wardsOf(list, "大阪市").map((m) => m.id)).toEqual(["muni-27128"]);
+    expect(wardsOf(list, "堺市").map((m) => m.id)).toEqual(["muni-27141"]);
+  });
+
+  it("本文で、番号の頭3桁で市の区を選んでいない（東京23区の 131 だけは、ほかの市が混ざらない）", () => {
+    for (const a of ARTICLES) {
+      const src = readFileSync(join(__dirname, "../src/articles", `${a.slug}.astro`), "utf-8");
+      const prefixes = [...src.matchAll(/["'`/^]muni-(\d{3})["'`/]/g)].map((m) => m[1]);
+      expect(prefixes.filter((x) => x !== "131"), a.slug).toEqual([]);
     }
   });
 });

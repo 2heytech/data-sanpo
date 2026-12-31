@@ -290,6 +290,21 @@ export function peakPeriod(series: { id: string; period: string }[], entityId: s
   return best;
 }
 
+/** 市区町村の一覧から、その政令指定都市の区だけを選ぶ（municipality の region が市の名前） */
+export function wardsOf<T extends { name: string; region?: string | null }>(municipalities: T[], city: string): T[] {
+  return municipalities.filter((m) => m.region === city && m.name.startsWith(city));
+}
+
+/**
+ * 政令指定都市の区の id。番号の頭（muni-271…）で選ぶと、大阪市に堺市の区が混ざる（川崎市と相模原市なども同じ）ので、名前で選ぶ。
+ * wards は区の数で、合わないときは実データなら止める
+ */
+export function cityWards(city: string, wards: number): Set<string> {
+  const ids = new Set(wardsOf(loadAreas().municipalities, city).map((m) => m.id));
+  if (ids.size !== wards) fail(`${city} の区が ${wards} ではなく ${ids.size} です`);
+  return ids;
+}
+
 /**
  * 政令指定都市ごとの、区の値の合計（区ごとの値しかない指標で、市全体と比べるため）。
  * 値のない区が1つでもある市は value を null にする（欠けた合計を市の値にしない）。大きい順
