@@ -1,0 +1,95 @@
+---
+// 寄り道の中の空港（国土交通省「空港管理状況調書」の乗降客数）・港（同「港湾統計」の船舶乗降人員）の表。多い順に並べ
+// （lib/articleData.ts の transportRanking）、名前から、そこを選んだ地図（年ごとの人数の表つき）を開く。
+// 本文で挙げた所（expect）が表に入るかを確かめる。
+// also を渡すと、同じ所の別の年・国際線（外国航路）の値も並べる（値のない所は「—」。0 にしない）
+import {
+  airportValue, portValue, transportName, transportPeriodLabel, transportRanking, type TransportKey, type TransportKind,
+} from "../lib/articleData";
+import { collectTable } from "../lib/articleLinks";
+import { loadAreas } from "../lib/data";
+import { formatNumber } from "../lib/format";
+import type { TransportPoint } from "../lib/types";
+
+interface Props {
+  kind: TransportKind;
+  period: string;
+  /** 並べる値（values: 合計、domestic: 国内線・国内航路、international: 国際線・外国航路） */
+  key?: TransportKey;
+  /** 値の列の見出し */
+  label: string;
+  also?: { period: string; key?: TransportKey; label: string };
+  n?: number;
+  expect?: (TransportPoint | null)[];
+  caption: string;
+}
+const { kind, period, key = "values", label, also, n = 10, expect = [], caption } = Astro.props;
+const TEXT = {
+  airport: {
+    param: "ap", place: "空港", source: "空港管理状況調書", total: "乗降客数", people: "飛行機に乗った人と降りた人の合計",
+    part: { values: "", domestic: "国内線の", international: "国際線の" },
+  },
+  port: {
+    param: "pt", place: "港", source: "港湾統計", total: "乗降人員", people: "船に乗った人と降りた人の合計",
+    part: { values: "", domestic: "国内航路の", international: "外国航路の" },
+  },
+}[kind];
+const valueOf = kind === "airport" ? airportValue : portValue;
+const list = transportRanking(kind, period, n, expect, key);
+// 空港・港のある市区町村を、表に出てくる地域として数える（#234）
+collectTable(Astro.locals, caption, list.map((r) => ({ id: r.point.municipality_id, rank: r.rank, via: transportName(kind, r.point) })));
+const areas = loadAreas();
+const munis = new Map(areas.municipalities.map((m) => [m.id, m]));
+const prefs = new Map(areas.prefectures.map((p) => [p.code, p.name]));
+// スマホの狭い列で「廿日市市（広」「島県）」と切れないように、名前と（〜）の間で折り返す
+const place = (id: string) => {
+  const m = munis.get(id);
+  return m ? [m.name, `（${prefs.get(m.prefecture) ?? ""}）`] : [];
+};
+const pieces = (name: string) => name.split(/(?=（)/);
+// 単位（人）は列の見出しに書き、スマホの狭い列でも数が収まるようにする
+const people = (v: number | null) => (v === null ? "—" : formatNumber(v, 0));
+---
+{list.length > 0 && (
+  <figure class="article-ranking">
+    <div class="table-scroll">
+      <table class="ranking transport">
+        <caption>{caption}</caption>
+        <thead><tr>
+          <th class="num col-rank">順位</th><th>{TEXT.place}</th><th class="num col-value">{label}（人）</th>
+          {also && <th class="num col-value">{also.label}（人）</th>}
+        </tr></thead>
+        <tbody>
+          {list.map((r) => (
+            <tr>
+              <td class="num">{`${formatNumber(r.rank, 0)}位`}</td>
+              <td>
+                <a href={`/map/?${TEXT.param}=${r.point.id}`}>{pieces(transportName(kind, r.point)).map((t) => <span class="piece">{t}</span>)}</a>
+                <span class="transport-meta muted"><a href={`/areas/${r.point.municipality_id}/`}>{place(r.point.municipality_id).map((t) => <span class="piece">{t}</span>)}</a></span>
+              </td>
+              <td class="num">{people(r.value)}</td>
+              {also && <td class="num">{people(valueOf(r.point, also.period, also.key))}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <figcaption class="muted">
+      国土交通省「{TEXT.source}」の、{transportPeriodLabel(kind, period)}の{TEXT.part[key]}{TEXT.total}（{TEXT.people}）の多い順です。{TEXT.place}の名前から、年ごとの{TEXT.total}を地図で見られます。
+    </figcaption>
+  </figure>
+)}
+
+<style>
+  .transport-meta { display: block; font-size: 0.8rem; }
+  .piece { display: inline-block; }
+  a .piece { text-decoration: inherit; }
+  table.ranking.transport .col-rank { width: 4.5em; }
+  table.ranking.transport .col-value { width: 9em; }
+  @media (max-width: 640px) {
+    table.ranking.transport th, table.ranking.transport td { padding-left: 6px; padding-right: 6px; }
+    table.ranking.transport .col-rank { width: 3.2em; }
+    table.ranking.transport .col-value { width: 6.4em; }
+    table.ranking.transport td.num { white-space: nowrap; font-size: 0.8rem; }
+  }
+</style>

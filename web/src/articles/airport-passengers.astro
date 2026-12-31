@@ -1,0 +1,148 @@
+---
+import Article from "../layouts/Article.astro";
+import ArticleLink from "../components/ArticleLink.astro";
+import ArticleTransport from "../components/ArticleTransport.astro";
+import { about, airport, airportValue, check, raw, transportRank, transportRanking, type TransportKey } from "../lib/articleData";
+import { formatNumber } from "../lib/format";
+
+const P = "2025-01-01";
+const P19 = "2019-01-01";
+const HANEDA = airport("airport-681ee300", "東京国際");
+const NARITA = airport("airport-78f6fa07", "成田国際");
+const KANSAI = airport("airport-ab8f4e72", "関西国際");
+const FUKUOKA = airport("airport-fd858354", "福岡");
+const CHITOSE = airport("airport-0811f6ec", "新千歳");
+const NAHA = airport("airport-fdf76ae1", "那覇");
+const ITAMI = airport("airport-385a3b02", "大阪国際");
+const ISHIGAKI = airport("airport-c05a4de3", "石垣");
+const MIYAKO = airport("airport-151d9b66", "宮古");
+const HAKODATE = airport("airport-a08e0547", "函館");
+const ISHIGAKI_CITY = "muni-47207";
+const POP = "population_total";
+const POP_P = "2025-10-01";
+
+type Airport = typeof HANEDA;
+const v = (p: Airport, period = P, key?: TransportKey) => airportValue(p, period, key);
+const intl = (p: Airport) => v(p, P, "international");
+const dom = (p: Airport) => v(p, P, "domestic");
+const rank = (p: Airport, key?: TransportKey) => transportRank("airport", p, P, key);
+const ratio = (a: number | null, b: number | null) => (a === null || b === null || b === 0 ? Number.NaN : a / b);
+const ids = (key: TransportKey, n: number) => transportRanking("airport", P, n, [], key).map((r) => r.point.id).join();
+const idsOf = (list: Airport[]) => list.map((p) => p?.id ?? "?").join();
+const times = (r: number) => `${formatNumber(r, 1)}倍`;
+
+// 書き出し: 1位は羽田、2位は成田（羽田の半分に届かない）、3位は関西
+check(ids("values", 6) === idsOf([HANEDA, NARITA, KANSAI, FUKUOKA, CHITOSE, NAHA]), "1〜6位が羽田・成田・関西・福岡・新千歳・那覇ではありません");
+const naritaShare = ratio(v(NARITA), v(HANEDA));
+check(Number.isNaN(naritaShare) || (naritaShare >= 0.4 && naritaShare < 0.5), "成田空港が羽田空港の4割台ではありません");
+// 国内線: 羽田の次は新千歳で、福岡・那覇・伊丹。成田は6位。羽田は新千歳の約3倍
+check(ids("domestic", 6) === idsOf([HANEDA, CHITOSE, FUKUOKA, NAHA, ITAMI, NARITA]), "国内線の1〜6位が羽田・新千歳・福岡・那覇・伊丹・成田ではありません");
+const domTimes = ratio(dom(HANEDA), dom(CHITOSE));
+check(Number.isNaN(domTimes) || (domTimes >= 2.95 && domTimes < 3.25), "羽田空港の国内線が新千歳空港の約3倍ではありません");
+// 国際線: 成田・関西・羽田・福岡の順。成田と関西は乗降客の8割台が国際線
+check(ids("international", 4) === idsOf([NARITA, KANSAI, HANEDA, FUKUOKA]), "国際線の1〜4位が成田・関西・羽田・福岡ではありません");
+for (const [name, p] of [["成田", NARITA], ["関西", KANSAI]] as const) {
+  const share = ratio(intl(p), v(p));
+  check(Number.isNaN(share) || (share >= 0.8 && share < 0.9), `${name}空港の乗降客の8割台が国際線ではありません`);
+}
+// 島の空港: 石垣は17位、宮古は19位で、20位の函館より多い。石垣は市の人口の約60倍
+check(rank(ISHIGAKI) === 17 && rank(MIYAKO) === 19 && rank(HAKODATE) === 20, "石垣・宮古・函館空港が17・19・20位ではありません");
+const ishigakiPop = raw(POP, POP_P, ISHIGAKI_CITY);
+const ishigakiTimes = ratio(v(ISHIGAKI), ishigakiPop);
+check(Number.isNaN(ishigakiTimes) || (ishigakiTimes >= 59.5 && ishigakiTimes < 60.5), "石垣空港の乗降客数が石垣市の人口の約60倍ではありません");
+// 2019年との比較: 両方の年に乗降客のある89空港のうち44が増えた。合計は2019年より多い
+const all = transportRanking("airport", P, Infinity);
+const both = all.map((r) => ({ ...r, before: v(r.point, P19) })).filter((r): r is typeof r & { before: number } => r.before !== null && r.before > 0);
+const up = both.filter((r) => r.value > r.before);
+check(both.length === 89 && up.length === 44, "2019年と比べられる89空港のうち、増えたのが44ではありません");
+const total = (period: string) => transportRanking("airport", period, Infinity).reduce((s, r) => s + r.value, 0);
+const totalNow = total(P);
+const total19 = total(P19);
+check(totalNow > total19, "全国の合計が2019年より多くありません");
+// 2019年に1万人以上だった空港で、増え方が大きい順に下地島・丘珠・松本
+const growth = both.filter((r) => r.before >= 10000).map((r) => ({ ...r, g: r.value / r.before })).sort((a, b) => b.g - a.g);
+check(growth.slice(0, 3).map((r) => r.point.name).join() === "下地島,札幌,松本", "増え方の1〜3位が下地島・札幌（丘珠）・松本ではありません");
+const [shimoji, okadama, matsumoto] = growth;
+// 下地島は2019年から毎年増えた（ターミナルの開業は三菱地所の発表で確認: 2019年3月30日）
+const shimojiYears = Array.from({ length: 7 }, (_, i) => (shimoji ? v(shimoji.point, `${2019 + i}-01-01`) : null));
+check(shimojiYears.every((n, i) => i === 0 || (n ?? 0) > (shimojiYears[i - 1] ?? Infinity)), "下地島空港の乗降客数が2019年から毎年増えていません");
+// 乗降客の多い10空港で、2019年より少ないのは成田・伊丹・中部・鹿児島の4つ。増え方が最も大きいのは神戸
+const top10 = both.slice(0, 10);
+check(top10.filter((r) => r.value < r.before).map((r) => r.point.name).join() === "成田国際,大阪国際,中部国際,鹿児島", "上位10空港で2019年より少ないのが成田・伊丹・中部・鹿児島ではありません");
+check([...top10].sort((a, b) => b.value / b.before - a.value / a.before)[0]?.point.name === "神戸", "上位10空港で増え方の1位が神戸空港ではありません");
+const kobe = top10.find((r) => r.point.name === "神戸");
+---
+<Article slug="airport-passengers">
+  <p>
+    羽田空港（東京国際空港）の次に人が乗り降りする空港は、成田空港です（2025年）。
+    飛行機に乗った人と降りた人を合わせて、羽田は{about(v(HANEDA))}人、成田は{about(v(NARITA))}人でした。
+    成田は羽田の半分に届かず、3位は関西空港（{about(v(KANSAI))}人）です。
+  </p>
+  <p>
+    国土交通省の「空港管理状況調書」は、空港ごとに、1年間に飛行機に乗った人と降りた人を数えています。
+    この寄り道では、その合計を「乗降客数」として、全国の空港を比べます。
+  </p>
+  <ArticleTransport kind="airport" period={P} label="乗降客数" also={{ period: P, key: "international", label: "うち国際線" }} n={20}
+    expect={[HANEDA, NARITA, KANSAI, FUKUOKA, CHITOSE, NAHA, ISHIGAKI, MIYAKO, HAKODATE]} caption="乗降客数が多い空港（2025年）" />
+
+  <h2>国内線だけなら、羽田の次は新千歳</h2>
+  <p>
+    国内線だけで比べると、羽田（{about(dom(HANEDA))}人）の次は新千歳空港（{about(dom(CHITOSE))}人）です。それでも羽田は新千歳の約3倍あります。
+    3位は福岡空港（{about(dom(FUKUOKA))}人）、4位は那覇空港（{about(dom(NAHA))}人）で、この2つの差は{about((dom(FUKUOKA) ?? Number.NaN) - (dom(NAHA) ?? Number.NaN))}人です。
+    合計で2位の成田は、国内線では{formatNumber(rank(NARITA, "domestic") ?? Number.NaN, 0)}位（{about(dom(NARITA))}人）になります。
+  </p>
+
+  <h2>国際線は成田が1位、羽田は3位</h2>
+  <p>
+    国際線だけなら、1位は成田で、2位は関西、3位が羽田です。
+    成田も関西も、乗り降りする人の8割あまりが国際線の利用者でした。
+    羽田は国内線、成田は国際線と、首都圏の2つの空港で役割が分かれているようです。
+    <ArticleLink slug="inbound-guest-share">外国人の宿泊者の割合が高い都道府県</ArticleLink>
+  </p>
+  <ArticleTransport kind="airport" period={P} key="international" label="国際線" also={{ period: P19, key: "international", label: "2019年" }} n={8}
+    expect={[NARITA, KANSAI, HANEDA, FUKUOKA]} caption="国際線の乗降客数が多い空港（2025年）" />
+
+  <h2>石垣と宮古、島の空港が20位以内に</h2>
+  <p>
+    17位の石垣空港は{about(v(ISHIGAKI))}人、19位の宮古空港は{about(v(MIYAKO))}人で、20位の函館空港を上回りました。
+    石垣市の人口は{about(ishigakiPop)}人なので、乗り降りした人はその約60倍です。
+    島の外との行き来や観光に、飛行機を使う人が多いためと思われます。
+    <ArticleLink slug="port-passengers">船で人が乗り降りする港</ArticleLink>
+  </p>
+
+  <h2>2019年より増えた空港は、およそ半分</h2>
+  <p>
+    コロナ禍の前の2019年と比べられる{formatNumber(both.length, 0)}空港のうち、2025年のほうが多かったのは{formatNumber(up.length, 0)}空港です。
+    全国の合計は、{about(total19)}人から{about(totalNow)}人に増えました。
+    上位10空港で増え方が最も大きいのは神戸空港で、2019年の{times(ratio(kobe?.value ?? null, kobe?.before ?? null))}になっています。
+  </p>
+  <p>
+    2019年に1万人以上が乗り降りした空港では、沖縄県宮古島市の下地島空港が{times(shimoji?.g ?? Number.NaN)}で最も大きく増えました。
+    2019年3月に旅客ターミナルが開業した空港で、それから毎年増え続けています。
+    次は札幌市の丘珠空港（札幌空港）の{times(okadama?.g ?? Number.NaN)}、長野県の松本空港の{times(matsumoto?.g ?? Number.NaN)}です。
+  </p>
+
+  <h2>合計は成田、国内線は新千歳</h2>
+  <p>
+    羽田の次に人が乗り降りする空港は成田でした。ただ、国内線だけなら新千歳で、国際線では成田が羽田を上回ります。
+    同じ空港でも、だれがどこへ行くために使うのかで順位が変わります。
+  </p>
+  <p>
+    地図では、全国の空港の位置と、2016〜2025年の毎年の乗降客数を見られます。よく使う空港も確かめてみてください。
+  </p>
+  <p class="map-links">
+    <a class="button" href={`/map/?ap=${HANEDA?.id ?? ""}`}>空港の乗降客数を地図で見る</a>
+  </p>
+
+  <h2>読むときの注意</h2>
+  <ul>
+    <li>飛行機に乗った人と降りた人の合計です。1人が往復すると、出発地と目的地の空港でそれぞれ2回ずつ数えます。</li>
+    <li>乗り継ぎの人も、その空港で乗り降りした人として数えています。</li>
+    <li>暦年（1〜12月）の値です。順位は、2025年に乗降客のあった空港・ヘリポートの中で数えました。</li>
+    <li>空港の名前は国の表によります。羽田・伊丹・丘珠は、ふだんの呼び名を（ ）に書きました。</li>
+  </ul>
+</Article>
+
+<style>
+  .map-links { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

@@ -460,81 +460,97 @@ export function weatherRanking(element: string, n: number, expect: (WeatherStati
   return top;
 }
 
-/** 港の船舶乗降人員（places/port_passengers.json）。公開版にないときは null */
-function portFile(): TransportFile | null {
-  return loadPlace("port_passengers") as TransportFile | null;
+/** 地図に重ねる「空港」「港」の点の、年ごとの乗り降りの人数（places/airport_passengers.json・port_passengers.json） */
+export type TransportKind = "airport" | "port";
+const TRANSPORT = {
+  airport: { file: "airport_passengers", place: "空港", total: "空港の乗降客数" },
+  port: { file: "port_passengers", place: "港", total: "港の乗降人員" },
+} as const;
+
+/** 公開版にないときは null */
+function transportFile(kind: TransportKind): TransportFile | null {
+  return loadPlace(TRANSPORT[kind].file) as TransportFile | null;
 }
 
-/** 港の乗降人員の時点（「2024-01-01」など）の位置。ないときは実データなら止める */
-function portIndex(period: string): number {
-  const i = portFile()?.periods.findIndex((p) => p.period === period) ?? -1;
-  if (i < 0) fail(`港の乗降人員に ${period} の値がありません`);
+/** 時点（「2024-01-01」など）の位置。ないときは実データなら止める */
+function transportIndex(kind: TransportKind, period: string): number {
+  const i = transportFile(kind)?.periods.findIndex((p) => p.period === period) ?? -1;
+  if (i < 0) fail(`${TRANSPORT[kind].total}に ${period} の値がありません`);
   return i;
 }
 
-/** 港の時点の表示（「2024年」など） */
-export function portPeriodLabel(period: string): string {
-  return portFile()?.periods.find((p) => p.period === period)?.label ?? fail(`港の乗降人員に ${period} の値がありません`) ?? "—";
+/** 時点の表示（「2024年」など） */
+export function transportPeriodLabel(kind: TransportKind, period: string): string {
+  return transportFile(kind)?.periods.find((p) => p.period === period)?.label ?? fail(`${TRANSPORT[kind].total}に ${period} の値がありません`) ?? "—";
 }
 
-/** 港（ID と名前で探す。地図に重ねる「港」の点）。見つからないときは実データなら止める */
-export function port(id: string, name: string): TransportPoint | null {
-  return portFile()?.points.find((p) => p.id === id && p.name === name) ?? fail(`港 ${name}（${id}）がありません`);
+/** ID と名前で探す。見つからないときは実データなら止める */
+function transportPoint(kind: TransportKind, id: string, name: string): TransportPoint | null {
+  return transportFile(kind)?.points.find((p) => p.id === id && p.name === name) ?? fail(`${TRANSPORT[kind].place} ${name}（${id}）がありません`);
 }
+export const port = (id: string, name: string) => transportPoint("port", id, name);
+export const airport = (id: string, name: string) => transportPoint("airport", id, name);
 
-/** 港の名前（「厳島港」。「桜島(鹿児島県管理)」は「桜島港（鹿児島県管理）」） */
-export function portName(p: TransportPoint | null): string {
+// 国の表の名前より、ふだんの呼び名のほうが知られている空港
+const AIRPORT_NICKNAMES: Record<string, string> = { 東京国際: "羽田", 大阪国際: "伊丹", 札幌: "丘珠" };
+
+/** 空港・港の名前（「厳島港」。「桜島(鹿児島県管理)」は「桜島港（鹿児島県管理）」、「東京国際」は「東京国際空港（羽田）」） */
+export function transportName(kind: TransportKind, p: Pick<TransportPoint, "name"> | null): string {
   if (!p) return "—";
   const m = p.name.match(/^(.*?)[(（](.+)[)）]$/);
   const base = m ? m[1] : p.name;
-  const withPort = base.endsWith("港") ? base : `${base}港`;
-  return m ? `${withPort}（${m[2]}）` : withPort;
+  const note = m?.[2] ?? (kind === "airport" ? AIRPORT_NICKNAMES[base] : undefined);
+  const bare = kind === "airport" ? /(空港|飛行場|ヘリポート)$/ : /港$/;
+  const full = bare.test(base) ? base : `${base}${TRANSPORT[kind].place}`;
+  return note ? `${full}（${note}）` : full;
 }
 
-export type PortKey = "values" | "domestic" | "international";
+/** 並べる値（values は合計、domestic は国内線・国内航路、international は国際線・外国航路） */
+export type TransportKey = "values" | "domestic" | "international";
 
-/** 港の乗降人員（values は合計、international は外国航路）。値のない年は null（0 にしない） */
-export function portValue(p: TransportPoint | null, period: string, key: PortKey = "values"): number | null {
+/** 乗り降りの人数。値のない年は null（0 にしない） */
+function transportValueAt(kind: TransportKind, p: TransportPoint | null, period: string, key: TransportKey = "values"): number | null {
   if (!p) return null;
-  const v = p[key][portIndex(period)];
+  const v = p[key][transportIndex(kind, period)];
   return v === undefined ? null : v;
 }
+export const portValue = (p: TransportPoint | null, period: string, key?: TransportKey) => transportValueAt("port", p, period, key);
+export const airportValue = (p: TransportPoint | null, period: string, key?: TransportKey) => transportValueAt("airport", p, period, key);
 
-export interface PortRankRow {
-  port: TransportPoint;
+export interface TransportRankRow {
+  point: TransportPoint;
   rank: number;
   value: number;
 }
 
 /**
- * 港の乗降人員の多い順（同じ値は同じ順位）。その年の値のない港は除く（0 にしない）。
- * expect に挙げた港が上から n 件に入っていなければ、実データでは止める（ranking と同じ）
+ * 乗り降りの多い順（同じ値は同じ順位）。その年の値のない所と 0 の所は除く。
+ * expect に挙げた所が上から n 件に入っていなければ、実データでは止める（ranking と同じ）
  */
-export function portRanking(period: string, n: number, expect: (TransportPoint | null)[] = [], key: PortKey = "values"): PortRankRow[] {
-  const i = portIndex(period);
-  const list = (portFile()?.points ?? []).flatMap((p) => {
+export function transportRanking(kind: TransportKind, period: string, n: number, expect: (TransportPoint | null)[] = [], key: TransportKey = "values"): TransportRankRow[] {
+  const i = transportIndex(kind, period);
+  const list = (transportFile(kind)?.points ?? []).flatMap((p) => {
     const v = p[key][i];
-    return v === null || v === undefined || v <= 0 ? [] : [{ port: p, value: v }];
-  }).sort((a, b) => b.value - a.value || a.port.id.localeCompare(b.port.id));
-  if (list.length === 0) fail(`港の乗降人員の ${period} の値がありません`);
+    return v === null || v === undefined || v <= 0 ? [] : [{ point: p, value: v }];
+  }).sort((a, b) => b.value - a.value || a.point.id.localeCompare(b.point.id));
+  if (list.length === 0) fail(`${TRANSPORT[kind].total}の ${period} の値がありません`);
   let rank = 0;
   const rows = list.map((r, k) => {
     if (k === 0 || r.value !== list[k - 1].value) rank = k + 1;
     return { ...r, rank };
   });
   const top = rows.slice(0, n);
-  const missing = expect.filter((e) => !e || !top.some((r) => r.port.id === e.id));
-  if (missing.length) fail(`港の乗降人員の上位${n}に ${missing.map((e) => portName(e)).join("・")} が入っていません`);
+  const missing = expect.filter((e) => !e || !top.some((r) => r.point.id === e.id));
+  if (missing.length) fail(`${TRANSPORT[kind].total}の上位${n}に ${missing.map((e) => transportName(kind, e)).join("・")} が入っていません`);
   return top;
 }
 
-/** 港の乗降人員の順位（その年の値のある港の中で。同じ値は同じ順位）。ないときは実データなら止める */
-export function portRank(p: TransportPoint | null, period: string, key: PortKey = "values"): number | null {
+/** 順位（その年の値のある所の中で。同じ値は同じ順位）。ないときは実データなら止める */
+export function transportRank(kind: TransportKind, p: TransportPoint | null, period: string, key: TransportKey = "values"): number | null {
   if (!p) return null;
-  const all = portRanking(period, Infinity, [], key);
-  return all.find((r) => r.port.id === p.id)?.rank ?? fail(`港 ${portName(p)} の ${period} の順位がありません`);
+  return transportRanking(kind, period, Infinity, [], key).find((r) => r.point.id === p.id)?.rank
+    ?? fail(`${transportName(kind, p)} の ${period} の順位がありません`);
 }
-
 
 // 地価公示の地点（places/land_price）。同じ地点の2つの年の価格を比べる（地点の入れ替わりの影響を受けない）
 let landPointCache: LandPoint[] | undefined;
@@ -615,4 +631,86 @@ export function landChangeRanking(use: string, from: string, to: string, n: numb
   const missing = expect.filter((e) => !e || !top.some((r) => r.point.id === e.id));
   if (missing.length) fail(`地価公示の上昇率の上位${n}に ${missing.map((e) => e?.name ?? "（見つからない地点）").join("・")} が入っていません`);
   return top;
+}
+
+// 都道府県庁のある市。東京都は、国土交通省の「都道府県庁所在地の商業地『最高』価格」と同じく23区をまとめて1つと見る
+const CAPITAL_CITY: Record<string, string> = {
+  "01": "札幌市", "02": "青森市", "03": "盛岡市", "04": "仙台市", "05": "秋田市", "06": "山形市", "07": "福島市", "08": "水戸市",
+  "09": "宇都宮市", "10": "前橋市", "11": "さいたま市", "12": "千葉市", "14": "横浜市", "15": "新潟市", "16": "富山市", "17": "金沢市",
+  "18": "福井市", "19": "甲府市", "20": "長野市", "21": "岐阜市", "22": "静岡市", "23": "名古屋市", "24": "津市", "25": "大津市",
+  "26": "京都市", "27": "大阪市", "28": "神戸市", "29": "奈良市", "30": "和歌山市", "31": "鳥取市", "32": "松江市", "33": "岡山市",
+  "34": "広島市", "35": "山口市", "36": "徳島市", "37": "高松市", "38": "松山市", "39": "高知市", "40": "福岡市", "41": "佐賀市",
+  "42": "長崎市", "43": "熊本市", "44": "大分市", "45": "宮崎市", "46": "鹿児島市", "47": "那覇市",
+};
+
+/** 都道府県庁のある市の名前（東京都は「東京23区」） */
+export function capitalName(prefecture: string): string {
+  return prefecture === "13" ? "東京23区" : CAPITAL_CITY[prefecture] ?? "—";
+}
+
+/** 都道府県庁のある市（政令指定都市は区も、東京都は23区）か */
+export function isCapital(m: { id: string; name: string; prefecture: string; region?: string | null }): boolean {
+  if (m.prefecture === "13") return m.name.endsWith("区");
+  return m.name === CAPITAL_CITY[m.prefecture] || m.region === CAPITAL_CITY[m.prefecture];
+}
+
+export interface LandTopRow {
+  /** 都道府県のコード */
+  prefecture: string;
+  rank: number;
+  value: number;
+  /** いちばん高い標準地（同じ価格なら全部） */
+  points: LandPoint[];
+  /** 都道府県庁のある市の中にあるか */
+  inCapital: boolean;
+}
+
+/** 都道府県ごとに、その年の地価公示の価格がいちばん高い標準地（用途を問わない）を、価格の高い順に並べる */
+export function landTops(period: string): LandTopRow[] {
+  const munis = new Map(loadAreas().municipalities.map((m) => [m.id, m]));
+  const best = new Map<string, { value: number; points: LandPoint[] }>();
+  for (const p of landPoints()) {
+    const code = munis.get(p.municipality_id)?.prefecture;
+    const v = landValue(p, period);
+    if (!code || v === null) continue;
+    const b = best.get(code);
+    if (!b || v > b.value) best.set(code, { value: v, points: [p] });
+    else if (v === b.value) b.points.push(p);
+  }
+  if (best.size !== 47) fail(`地価公示の ${period} に、価格のある都道府県が47ありません（${best.size}）`);
+  const list = [...best].map(([prefecture, b]) => ({ prefecture, ...b, inCapital: b.points.some((p) => isCapital(munis.get(p.municipality_id)!)) }))
+    .sort((a, b) => b.value - a.value || a.prefecture.localeCompare(b.prefecture));
+  return list.map((r) => ({ ...r, rank: list.findIndex((x) => x.value === r.value) + 1 }));
+}
+
+export interface LandAboveCapitalRow {
+  point: LandPoint;
+  value: number;
+  prefecture: string;
+  /** 都道府県庁のある市でいちばん高い標準地の価格 */
+  capital: number;
+  /** value ÷ capital */
+  ratio: number;
+}
+
+/**
+ * 都道府県庁のある市のどの標準地よりも価格の高い標準地がある市区町村ごとに、いちばん高い標準地を1つずつ、倍率の大きい順に並べる
+ */
+export function landAboveCapital(period: string): LandAboveCapitalRow[] {
+  const munis = new Map(loadAreas().municipalities.map((m) => [m.id, m]));
+  const priced = landPoints().flatMap((point) => {
+    const m = munis.get(point.municipality_id);
+    const v = landValue(point, period);
+    return m && v !== null ? [{ point, m, v }] : [];
+  });
+  const capital = new Map<string, number>();
+  for (const { m, v } of priced) if (isCapital(m)) capital.set(m.prefecture, Math.max(v, capital.get(m.prefecture) ?? 0));
+  if (capital.size !== 47) fail(`地価公示の ${period} に、都道府県庁のある市の価格が47ありません（${capital.size}）`);
+  const best = new Map<string, LandAboveCapitalRow>();
+  for (const { point, m, v } of priced) {
+    const c = capital.get(m.prefecture);
+    if (c === undefined || v <= c || v <= (best.get(m.id)?.value ?? 0)) continue;
+    best.set(m.id, { point, value: v, prefecture: m.prefecture, capital: c, ratio: v / c });
+  }
+  return [...best.values()].sort((a, b) => b.ratio - a.ratio || a.point.id.localeCompare(b.point.id));
 }
