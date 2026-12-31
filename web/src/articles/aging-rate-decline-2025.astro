@@ -2,7 +2,7 @@
 import Article from "../layouts/Article.astro";
 import ArticleCompare from "../components/ArticleCompare.astro";
 import ArticleLink from "../components/ArticleLink.astro";
-import { about, check, compareRanking, man, nationalValue, parts, raw, rows, value } from "../lib/articleData";
+import { about, check, cityWards, compareRanking, man, nationalValue, parts, raw, rows, value } from "../lib/articleData";
 import { formatNumber } from "../lib/format";
 
 const ID = "aged_65_plus_share";
@@ -59,12 +59,13 @@ const juki26 = raw(JUKI, "2026-01-01", OSHAMAMBE);
 const gap = den(oshamambe?.to) - (juki26 ?? Number.NaN);
 check((juki26 ?? Infinity) < (juki21 ?? 0) && gap >= 650 && gap < 750, "長万部町の住民票の人口が減り、国勢調査との差が700人ほど、ではありません");
 
-// 大阪府: 65歳以上の人が減った。大阪市は人口が増え、65歳以上の人が減って、31区のうち22区で割合が下がった
+// 大阪府: 65歳以上の人が減った。大阪市は人口が増え、65歳以上の人が減って、24区のうち19区で割合が下がった
 const osaka = prefs.find((r) => r.entity_id === OSAKA);
 check(!!osaka && elderDown(osaka), "大阪府の65歳以上の人が減っていません");
-const osakaWards = all.filter((r) => r.entity_id.startsWith("muni-271"));
+const osakaIds = cityWards("大阪市", 24);
+const osakaWards = all.filter((r) => osakaIds.has(r.entity_id));
 const osakaDown = osakaWards.filter((r) => r.difference < 0);
-check(osakaWards.length === 31 && osakaDown.length === 22, "大阪市の31区のうち22区で下がった、ではありません");
+check(osakaWards.length === 24 && osakaDown.length === 19, "大阪市の24区のうち19区で下がった、ではありません");
 const sum = (list: Row[], f: (r: Row) => number) => list.reduce((s, r) => s + f(r), 0);
 const cityRate = (at: "from" | "to") => (sum(osakaWards, (r) => num(r[at])) / sum(osakaWards, (r) => den(r[at]))) * 100;
 const cityPop = (at: "from" | "to") => sum(osakaWards, (r) => den(r[at]));
@@ -134,10 +135,10 @@ const pct = (v: number) => `${formatNumber(v, 1)}%`;
     住民票を移さずに町で暮らす人が増えたことが、65歳未満の人の増え方に表れていると考えられます。
   </p>
 
-  <h2>大阪府だけ下がった：大阪市の22区で下がる</h2>
+  <h2>大阪府だけ下がった：大阪市の19区で下がる</h2>
   <p>
     大阪府では、65歳以上の人が{man(num(osaka?.from))}人から{man(num(osaka?.to))}人に減り、割合は{value(ID, P0, OSAKA)}から{value(ID, P, OSAKA)}に下がりました。
-    大阪市では31区のうち22区で下がり、市全体でも{pct(cityRate("from"))}から{pct(cityRate("to"))}になっています。
+    大阪市では24区のうち19区で下がり、市全体でも{pct(cityRate("from"))}から{pct(cityRate("to"))}になっています。
     市の人口は{about(cityPop("from"))}人から{about(cityPop("to"))}人に増え、65歳以上の人は{about(cityElder("from"))}人から{about(cityElder("to"))}人に減りました。
   </p>
   <p>

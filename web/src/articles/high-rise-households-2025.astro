@@ -3,7 +3,7 @@ import Article from "../layouts/Article.astro";
 import ArticleCompare from "../components/ArticleCompare.astro";
 import ArticleLink from "../components/ArticleLink.astro";
 import ArticleRanking from "../components/ArticleRanking.astro";
-import { about, check, compareRanking, man, nationalRaw, parts, ranking, raw, rows, value } from "../lib/articleData";
+import { about, check, cityWards, compareRanking, man, nationalRaw, parts, ranking, raw, rows, value } from "../lib/articleData";
 import { loadAreas } from "../lib/data";
 import { formatNumber } from "../lib/format";
 
@@ -36,21 +36,22 @@ check(top[3]?.entity_id === CHIYODA && top[4]?.entity_id === NAKA_NAGOYA, "4・5
 // 8位の浪速区は、民営の借家に住む世帯の割合が全国1位
 check(top[7]?.entity_id === NANIWA && top[7]?.rank === 8, "8位が浪速区ではありません");
 check(ranking("private_rented_share", P, "municipality", "high", 1)[0]?.entity_id === NANIWA, "民営の借家の割合の1位が浪速区ではありません");
-check(top.filter((r) => r.entity_id.startsWith("muni-271")).length === 5 && top.filter((r) => r.entity_id.startsWith("muni-131")).length === 4
+const osakaWards = cityWards("大阪市", 24);
+check(top.filter((r) => osakaWards.has(r.entity_id)).length === 5 && top.filter((r) => r.entity_id.startsWith("muni-131")).length === 4
   && top.some((r) => r.entity_id === NAKA_NAGOYA), "上位10が大阪市の5区・東京都の4区・名古屋市中区ではありません");
 const prefTop = ranking(ID, P, "prefecture", "high", 3);
 check(prefTop.map((r) => r.entity_id).join() === [OSAKA, TOKYO, FUKUOKA].join(), "都道府県の1〜3位が大阪府・東京都・福岡県ではありません");
 check(ranking(ID, P, "prefecture", "low", 1)[0]?.entity_id === FUKUI, "最も低い都道府県が福井県ではありません");
-// 大阪市（31区）と東京都の23区を合わせた割合。大阪市の方が高い
-const sumOf = (prefix: string) => {
-  const list = rows(ID, P, "municipality").filter((r) => r.entity_id.startsWith(prefix));
+// 大阪市（24区）と東京都の23区を合わせた割合。大阪市の方が高い
+const sumOf = (inArea: (id: string) => boolean) => {
+  const list = rows(ID, P, "municipality").filter((r) => inArea(r.entity_id));
   const num = list.reduce((s, r) => s + (r.numerator ?? 0), 0);
   const den = list.reduce((s, r) => s + (r.denominator ?? 0), 0);
   return { n: list.length, rate: den > 0 ? (num / den) * 100 : null };
 };
-const osakaCity = sumOf("muni-271");
-const tokyo23 = sumOf("muni-131");
-check(osakaCity.n === 31 && tokyo23.n === 23 && (osakaCity.rate ?? 0) > (tokyo23.rate ?? 100), "大阪市31区の割合が東京23区より高い、ではありません");
+const osakaCity = sumOf((id) => osakaWards.has(id));
+const tokyo23 = sumOf((id) => id.startsWith("muni-131"));
+check(osakaCity.n === 24 && tokyo23.n === 23 && (osakaCity.rate ?? 0) > (tokyo23.rate ?? 100), "大阪市24区の割合が東京23区より高い、ではありません");
 
 // 47都道府県すべてで上がった。全国も上がった
 const prefs25 = new Map(rows(ID, P, "prefecture").map((r) => [r.entity_id, r.value ?? 0]));
@@ -97,7 +98,7 @@ check(zero / all.length > 0.55 && zero / all.length < 0.62, "11階建以上に�
   <h2>都道府県では大阪府が東京都を上回る</h2>
   <p>
     都道府県で比べると、1位は大阪府（{value(ID, P, OSAKA)}）で、2位の東京都（{value(ID, P, TOKYO)}）を上回ります。3位は福岡県（{value(ID, P, FUKUOKA)}）です。
-    大阪市の31区を合わせると{pct(osakaCity.rate)}で、東京都の23区を合わせた{pct(tokyo23.rate)}より高くなっています。
+    大阪市の24区を合わせると{pct(osakaCity.rate)}で、東京都の23区を合わせた{pct(tokyo23.rate)}より高くなっています。
     最も低いのは福井県の{value(ID, P, FUKUI)}でした。
   </p>
   <ArticleRanking id={ID} period={P} level="prefecture" n={10} expect={[OSAKA, TOKYO, FUKUOKA]} caption="11階建以上の共同住宅に住む世帯の割合が高い都道府県（2025年）" />
